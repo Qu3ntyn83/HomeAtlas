@@ -199,7 +199,7 @@ table.t th{color:var(--faint);font:600 11px var(--sans);letter-spacing:1px;text-
     box-shadow:0 -12px 40px #000a}
   #legend{display:none}
   .page{padding:14px}
-  .cards{grid-template-columns:1fr}
+  .cards{grid-template-columns:minmax(0,1fr)}
 }
 
 /* ---------- Suche, Tabellen */
@@ -259,6 +259,7 @@ table.t input[type=checkbox]{width:16px;height:16px;accent-color:var(--link);cur
 .mbanner{display:flex;gap:10px;align-items:center;flex-wrap:wrap;border:1px solid var(--border);border-left:4px solid var(--ok);border-radius:10px;padding:12px 15px;background:var(--panel);margin-bottom:6px}
 .mbanner.bad{border-left-color:var(--bad)}
 .mbanner b{font-size:17px}
+.marea{min-width:0}
 .mhead{display:flex;gap:8px;align-items:center;margin-bottom:8px}
 .mhead b{font-size:15px}
 .mrow{display:flex;gap:9px;align-items:center;padding:5px 4px;border-top:1px solid var(--border);cursor:pointer;font-size:13px;border-radius:4px}
