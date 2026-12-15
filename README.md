@@ -6,6 +6,8 @@ Interaktive Homelab-Dokumentation in **einem Docker-Container**: Topologie, Rack
 Smarthome-Vernetzung und Überwachung – gefüllt von einem Netzwerk-Scan und von Anbindungen an Proxmox, Docker, OPNsense,
 Home Assistant, NAS und IPMI.
 
+Projektseite: [HomeAtlas auf powerscripting.de](https://powerscripting.de/projekte/homeatlas.html). Die Einrichtung Schritt für Schritt steht im [Guide](https://powerscripting.de/guides/homeatlas.html).
+
 ![Topologie: Geräte als Karten, Kabel nach Geschwindigkeit und VLAN gefärbt](docs/screenshots/topologie.png)
 
 | Überwachung | Racks |
