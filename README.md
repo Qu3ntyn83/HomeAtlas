@@ -223,6 +223,6 @@ Der Code ist eigenständig geschrieben (FastAPI + SQLite, Oberfläche ohne Build
 
 ## Lizenz und Dank
 
-MIT, siehe `LICENSE`. Glyph-Icons (`glyph-*.svg`) aus homelab-diagram (MIT, Goblinmine). Schriften Fira Sans / Fira Code (SIL OFL).
+[MIT](LICENSE). Fremde Icons und Schriften mit ihren Lizenzen stehen in [THIRD_PARTY.md](THIRD_PARTY.md).
 
 Wenn dir das Projekt hilft: [Buy Me a Coffee](https://buymeacoffee.com/quentyn83)
