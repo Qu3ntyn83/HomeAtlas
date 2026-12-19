@@ -73,7 +73,7 @@ KINDS = {
                 "Ubiquiti-Konten mit Zwei-Faktor gehen nicht. "
                 "Von Hand dokumentierte Verbindungen haben Vorrang."},
     "homeassistant": {"label": "Home Assistant", "fields": [
-        ["host", "URL (http://homeassistant:8123)"], ["token", "Langlebiges Zugriffstoken", "", "password"]]},
+        ["host", "URL (http://homeassistant:8123, neu installiertes HA OS ab 2026.8 ohne Port)"], ["token", "Langlebiges Zugriffstoken", "", "password"]]},
 }
 PALETTE = ["#58a6ff", "#f0883e", "#bc8cff", "#3fb950", "#e3b341", "#39c5cf", "#f85149", "#ff7b72", "#a5d6ff"]
 _CTX = ssl.create_default_context()

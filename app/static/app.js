@@ -1461,9 +1461,10 @@ function integForm(i) {
   const isNew = !i.id, k = S.kinds[i.kind];
   // Auswahl: dokumentierte Geräte und Funde aus dem Scan; passende (laut Erkennung) zuerst
   const fits = sug => (sug || []).some(x => x.connector === i.kind);
+  const hostOf = sug => ((sug || []).find(x => x.connector === i.kind) || {config: {}}).config.host;   // Adresse laut Scan, mit dem erkannten Port
   const cands = [
-    ...S.devices.filter(d => d.ip && !['app', 'service'].includes(d.type)).map(d => ({v: 'd:' + d.id, ip: d.ip, name: d.name, fit: fits((d.meta || {}).suggestions), label: `${d.name} · ${d.ip}`})),
-    ...S.discoveries.filter(f => f.state === 'pending').map(f => ({v: 'f:' + f.id, ip: f.ip, name: (f.hostname || '').split('.')[0] || f.ip, fit: fits((f.guess || {}).suggestions),
+    ...S.devices.filter(d => d.ip && !['app', 'service'].includes(d.type)).map(d => ({v: 'd:' + d.id, ip: d.ip, name: d.name, fit: fits((d.meta || {}).suggestions), host: hostOf((d.meta || {}).suggestions), label: `${d.name} · ${d.ip}`})),
+    ...S.discoveries.filter(f => f.state === 'pending').map(f => ({v: 'f:' + f.id, ip: f.ip, name: (f.hostname || '').split('.')[0] || f.ip, fit: fits((f.guess || {}).suggestions), host: hostOf((f.guess || {}).suggestions),
       label: `Fund: ${f.ip}${f.hostname ? ' · ' + f.hostname : ''}${f.vendor ? ' · ' + f.vendor : ''}`})),
   ].sort((a, b) => b.fit - a.fit || a.label.localeCompare(b.label));
   const pickOpts = [['', '– von Hand eintragen –'], ...cands.map(c => [c.v, (c.fit ? '★ ' : '') + c.label])];
@@ -1489,7 +1490,7 @@ function integForm(i) {
   if (pick) pick.addEventListener('change', () => {
     const c = cands.find(x => x.v === pick.value), f = n => $(`[name=${n}]`, panel);
     if (!c) return;
-    if (f('c_host')) f('c_host').value = i.kind === 'homeassistant' ? `http://${c.ip}:8123` : c.ip;
+    if (f('c_host')) f('c_host').value = i.kind === 'homeassistant' ? c.host || `http://${c.ip}:8123` : c.ip;
     if (f('c_url')) f('c_url').value = isLocal(c.ip) ? '' : `http://${c.ip}:2375`;   // HomeAtlas-Host selbst: über den Docker-Socket
     if (!f('name').value || f('name').dataset.auto) { f('name').value = c.name; f('name').dataset.auto = '1'; }
     f('device_id').value = c.v.startsWith('d:') ? c.v.slice(2) : '';

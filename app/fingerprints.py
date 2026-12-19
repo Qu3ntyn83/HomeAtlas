@@ -97,11 +97,22 @@ def identify(h):
         sug.append(_s("truenas", "TrueNAS-API", "Weboberfläche erkannt", "Pools, vdevs, Datasets, Belegung"))
 
     # ---- Dienste
+    ha_url, ha_reason = None, "Port 8123 offen"
     if 8123 in ports and (has("home assistant") or not titles):
-        setk(type="server", icon="home-assistant", os="Home Assistant", url=web(8123))
-        sug.append(_s("homeassistant", "Home-Assistant-API", "Port 8123 offen",
+        ha_url = web(8123)
+    else:
+        # Neu installiertes Home Assistant OS nutzt seit 2026.8 Port 80. Dort zählt nur der genaue Seitentitel,
+        # sonst würde jede Seite passen, die Home Assistant bloß erwähnt.
+        p = min((int(p) for p, v in http.items() if (v.get("title") or "").strip().lower() == "home assistant"), default=None)
+        if p:
+            scheme = http.get(str(p), http.get(p, {})).get("scheme") or ("https" if p in TLS_PORTS else "http")
+            ha_url = f"{scheme}://{ip}" + ("" if p == (443 if scheme == "https" else 80) else f":{p}")
+            ha_reason = f"Weboberfläche auf Port {p} erkannt"
+    if ha_url:
+        setk(type="server", icon="home-assistant", os="Home Assistant", url=ha_url)
+        sug.append(_s("homeassistant", "Home-Assistant-API", ha_reason,
                       "Geräte je Integration mit Hersteller, Modell, Raum und Status (langlebiges Token)",
-                      "homeassistant", {"host": f"http://{ip}:8123"}))
+                      "homeassistant", {"host": ha_url}))
     if has("unifi") or (8443 in ports and 8080 in ports and "ubiquiti" not in vendor and has("unifi")):
         setk(type="server", icon="unifi", url=web(8443 if 8443 in ports else 11443))
         sug.append(_s("unifi", "UniFi-Network-API", "UniFi-Controller erkannt",

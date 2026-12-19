@@ -153,7 +153,7 @@ Roamt ein Gerät, wandert die Verbindung mit; von Hand dokumentierte Verbindunge
 Mit dem Haken „Unbekannte Clients als Geräte anlegen“ landen alle übrigen im Bereich „UniFi-Clients“; Name, Typ und Platz kannst du danach
 frei ändern, sie werden nicht überschrieben.
 
-**Home Assistant** – URL (`http://<ha>:8123`) und ein langlebiges Zugriffstoken (HA: Profil → Sicherheit). Der erste Abruf zeigt nur,
+**Home Assistant** – URL (`http://<ha>:8123`, bei neu installiertem Home Assistant OS ab 2026.8 ohne Port) und ein langlebiges Zugriffstoken (HA: Profil → Sicherheit). Der erste Abruf zeigt nur,
 welche Integrationen wie viele Geräte haben. Unter *Bearbeiten* wählst du aus, welche übernommen werden (z. B. `hue`, `tplink`,
 `smartthings`, `roborock`). Danach gilt:
 
