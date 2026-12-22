@@ -306,7 +306,7 @@ async function load(silent) {
 }
 function render() {
   main.className = view === 'topo' ? 'canvas' : '';
-  ({insights: renderInsights, topo: renderTopo, monitor: renderMonitor, racks: renderRacks, nets: renderNets, ipam: renderIpam, types: renderTypes, finds: renderFinds, integ: renderInteg, system: renderSystem, services: renderServices})[view]();
+  ({insights: renderInsights, topo: renderTopo, monitor: renderMonitor, racks: renderRacks, nets: renderNets, ipam: renderIpam, types: renderTypes, finds: renderFinds, integ: renderInteg, system: renderSystem, services: renderServices, patch: renderPatch})[view]();
 }
 // Seitenmenü: am Desktop ein-/ausklappbar (gemerkt), am Handy als Schublade
 const navStore = v => { try { if (v === undefined) return localStorage.getItem('homeatlas.nav'); localStorage.setItem('homeatlas.nav', v); } catch (e) { /* ohne Speicher gilt die Wahl bis zum Neuladen */ } return null; };
@@ -1020,6 +1020,13 @@ function showDevice(id, keep) {
     fact('Offene Ports', (d.ports || []).length ? d.ports.map(p => `<span class="pill">${p}</span>`).join(' ') : '') +
     fact('Quelle', esc({manual: 'manuell', scan: 'Scan', import: 'Import'}[d.source] || d.source)) + '</dl>' + (isNet(d) ? ispSection(d) : '');
   h += updSection(d);
+  const rp = (d.meta || {}).report;
+  if (rp) h += `<h3>Zustand <span class="muted" style="font-weight:400;text-transform:none;letter-spacing:0">laut Melder, ${ago(rp.received)}</span></h3>` +
+    `<div class="rowl"><span>Updates</span><b style="margin-left:auto" class="lv ${rp.security ? 'bad' : rp.updates ? 'warn' : 'ok'}">${rp.updates == null ? 'unbekannt' : rp.updates ? rp.updates + (rp.security ? ` (${rp.security} Sicherheit)` : '') : 'aktuell'}</b></div>` +
+    (rp.reboot ? '<div class="rowl"><span>Neustart</span><b style="margin-left:auto" class="lv warn">steht aus</b></div>' : '') +
+    (rp.disks || []).map(k => `<div class="rowl"><span class="mono">${esc(k.mount)}</span><span style="margin-left:auto" class="lv ${k.used_pct >= 92 ? 'bad' : k.used_pct >= 85 ? 'warn' : ''}">${k.used_pct} % von ${k.size_gb} GB</span></div>`).join('') +
+    ((rp.failed_units || []).length ? `<div class="rowl"><span>Fehlgeschlagene Dienste</span><span style="margin-left:auto" class="lv bad">${esc(rp.failed_units.join(', '))}</span></div>` : '') +
+    `<div class="rowl"><span class="muted">${esc([rp.os, rp.kernel].filter(Boolean).join(' · '))}</span></div>`;
   h += `<h3>Notizen</h3>` + ((d.memo || '').trim() ? `<div class="memo">${esc(d.memo.trim())}</div>` : '<span class="muted" style="font-size:13px">keine</span>') +
     `<div class="acts"><button class="btn sm" data-act="editMemo" data-id="${id}">${(d.memo || '').trim() ? 'Bearbeiten' : 'Notiz schreiben'}</button>` +
     ((d.memo || '').trim() ? `<button class="btn sm" data-act="memoToggle" data-id="${id}" aria-pressed="${d.memo_show ? 'true' : 'false'}">${d.memo_show ? 'Auf der Karte ausblenden' : 'Auf der Karte einblenden'}</button>` : '') + '</div>';
@@ -1618,6 +1625,51 @@ function svcForm(s) {
     isNew ? '' : `<button class="btn bad" type="button" data-act="svcDel" data-id="${s.id}" data-name="${esc(s.name)}">Löschen</button>`);
 }
 
+// ------------------------------------------------------------ Patchstand
+let PATCH = null, patchGen = 0, patchPk = null;
+async function renderPatch(keep) {
+  const gen = ++patchGen;
+  if (!keep || !PATCH) main.innerHTML = '<div class="page"><h2>Patchstand</h2><p class="muted">Lade …</p></div>';
+  try { PATCH = await api('GET', '/api/patchstate'); } catch (e) { if (view === 'patch') main.innerHTML = `<div class="page"><h2>Patchstand</h2><p class="muted">${esc(e.message)}</p></div>`; return; }
+  if (view !== 'patch' || gen !== patchGen) return;
+  const p = PATCH, since = t => { const s = p.now - t; return s < 5400 ? Math.max(1, Math.round(s / 60)) + ' min' : s < 172800 ? Math.round(s / 3600) + ' h' : Math.round(s / 86400) + ' Tagen'; };
+  const upd = r => { const x = r.report; if (!x) return r.firmware ? `<b class="lv warn">${r.firmware} Firmware</b>` : '<span class="lv ok">aktuell</span>';
+    if (x.updates == null) return '<span class="muted">unbekannt</span>';
+    return x.updates ? `<b class="lv ${x.security ? 'bad' : 'warn'}">${x.updates}</b>${x.security ? ` <span class="lv bad">davon ${x.security} Sicherheit</span>` : ''}` : '<span class="lv ok">aktuell</span>'; };
+  const disk = r => { const ds = ((r.report || {}).disks || []).slice().sort((a, b) => b.used_pct - a.used_pct); if (!ds.length) return '<span class="muted">–</span>';
+    return `<span class="lv ${ds[0].used_pct >= 92 ? 'bad' : ds[0].used_pct >= 85 ? 'warn' : ''}" title="${esc(ds.map(d => d.mount + ' ' + d.used_pct + ' %').join(' · '))}">${ds[0].used_pct} %</span> <span class="muted mono" style="font-size:11.5px">${esc(ds[0].mount)}</span>`; };
+  const row = r => `<tr><td><span class="dot ${r.level === 'bad' ? 'offline' : r.level === 'warn' ? 'warn' : 'online'}"></span></td>` +
+    `<td><a href="#" data-act="show" data-id="${r.id}">${esc(r.name)}</a><div class="muted" style="font-size:11.5px">${esc(r.os || TYPES[r.type] || '')}</div></td>` +
+    `<td>${upd(r)}${r.report && r.report.updates ? ` <button class="btn sm" data-act="patchPk" data-id="${r.id}">Liste</button>` : ''}</td>` +
+    `<td>${r.report ? (r.report.reboot ? '<span class="lv warn">steht aus</span>' : '<span class="muted">nein</span>') : '<span class="muted">–</span>'}</td><td>${disk(r)}</td>` +
+    `<td>${r.problems.filter(x => !/^(security|updates|reboot|disk:)/.test(x.key)).map(x => `<div class="svcnote${x.level === 'bad' ? ' bad' : ''}">${esc(x.text)}</div>`).join('')}</td>` +
+    `<td class="muted" style="white-space:nowrap">${r.report ? 'vor ' + since(r.report.received) : 'Anbindung'}</td></tr>`;
+  const base = location.origin;
+  let h = `<div class="page"><div class="bar"><h2>Patchstand</h2><button class="btn" data-act="patchRefresh">Aktualisieren</button></div>` +
+    `<div class="ins-grid">${[['Handlungsbedarf', p.counts.bad, 'bad'], ['Hinweise', p.counts.warn, 'warn'], ['In Ordnung', p.counts.ok, 'ok'], ['Ohne Stand', p.unknown.length, '']].map(([l, v, c]) => `<div class="ins-card"><span class="muted">${l}</span><strong class="lv ${v ? c : ''}">${v}</strong></div>`).join('')}</div>`;
+  if (p.rows.length) h += `<div class="box" style="overflow-x:auto"><table class="t svct"><thead><tr><th></th><th>Gerät</th><th>Updates</th><th>Neustart</th><th>Platte</th><th>Sonstiges</th><th>Stand</th></tr></thead><tbody>${p.rows.map(row).join('')}</tbody></table></div>`;
+  if (p.orphans.length) h += `<h3 class="faint" style="margin-top:24px">Melder ohne Gerät (${p.orphans.length})</h3><div class="box">${p.orphans.map(o => `<div class="rowl" style="flex-wrap:wrap"><b>${esc(o.host)}</b><span class="mono muted">${esc((o.ips || []).join(', '))}</span><span class="muted">vor ${since(o.received)}</span>` +
+    (ro() ? '' : `<span style="margin-left:auto;display:flex;gap:6px"><button class="btn sm pri" data-act="patchAssign" data-id="${o.id}" data-host="${esc(o.host)}">Gerät zuordnen</button><button class="btn sm" data-act="patchDrop" data-id="${o.id}" data-host="${esc(o.host)}">Verwerfen</button></span>`) + '</div>').join('')}` +
+    `<p class="muted" style="font-size:12.5px;margin:10px 0 0">Diese Rechner melden sich, HomeAtlas kennt aber kein Gerät mit ihrer Adresse oder ihrem Namen.</p></div>`;
+  if (p.unknown.length) h += `<h3 class="faint" style="margin-top:24px">Ohne Stand (${p.unknown.length})</h3><div class="box"><div class="ins-devs">${p.unknown.map(u => `<a href="#" class="ins-dev" data-act="show" data-id="${u.id}">${esc(u.name)}<span class="muted">${esc(TYPES[u.type] || '')}</span></a>`).join('')}</div>` +
+    `<p class="muted" style="font-size:12.5px;margin:10px 0 0">Server, virtuelle Maschinen, NAS und Rechner, von denen HomeAtlas keinen Patchstand kennt. Dort den Melder einrichten.</p></div>`;
+  h += `<h3 class="faint" style="margin-top:24px">Melder einrichten</h3><div class="box"><p style="margin:0 0 8px">Ein kleines Skript auf dem Rechner schickt einmal am Tag seinen Stand an HomeAtlas. HomeAtlas greift dafür nicht selbst auf den Rechner zu.</p>` +
+    `<ol class="steps"><li>Unter <b>System → API-Schlüssel</b> einen Schlüssel mit dem Recht <b>Melden</b> erzeugen.</li>` +
+    `<li><b>Linux</b> (Debian, Ubuntu, Proxmox, RHEL, openSUSE, Alpine), als root:<pre class="cmd">curl -fsSO ${esc(base)}/static/report/homeatlas-report.sh\nsh homeatlas-report.sh --install ${esc(base)} ha_DEIN_SCHLUESSEL</pre></li>` +
+    `<li><b>Windows</b>, PowerShell als Administrator:<pre class="cmd">Invoke-WebRequest ${esc(base)}/static/report/HomeAtlas.SendReport.v1.ps1 -OutFile C:\\ProgramData\\HomeAtlas.SendReport.v1.ps1\ncd C:\\ProgramData\n.\\HomeAtlas.SendReport.v1.ps1 -SaveToken\n.\\HomeAtlas.SendReport.v1.ps1 -Install -Url ${esc(base)}</pre></li></ol>` +
+    `<p class="muted" style="font-size:12.5px;margin:8px 0 0">Der Schlüssel darf nur Meldungen abliefern. Bleibt eine Meldung länger als zwei Tage aus, gilt das selbst als Problem. Firmware von UniFi, OPNsense, Proxmox, Synology und Home Assistant kommt weiter über die Anbindungen.</p></div>`;
+  main.innerHTML = h + '</div>';
+}
+async function patchPackages(id) {
+  const d = dev(id); if (!d) return;
+  try {
+    const r = (await api('GET', '/api/reports')).reports.find(x => x.device_id === id), pk = ((r && r.data && r.data.updates) || {}).packages || [];
+    sel = null;
+    openPanel(`${closeBtn}<h2>${esc(d.name)}: offene Updates</h2><p class="muted">${pk.length} Pakete${pk.length >= 200 ? ' (nur die ersten 200)' : ''}, Sicherheitsupdates zuerst.</p>` +
+      pk.slice().sort((a, b) => (b.security - a.security) || a.name.localeCompare(b.name)).map(x => `<div class="rowl" style="flex-wrap:wrap"><span class="dot ${x.security ? 'offline' : ''}"></span><b style="overflow-wrap:anywhere">${esc(x.name)}</b><span class="mono muted" style="margin-left:auto;font-size:12px">${esc([x.from, x.to].filter(Boolean).join(' → '))}</span></div>`).join(''), 'patch');
+  } catch (e) { toast(e.message, true); }
+}
+
 function renderInteg() {
   const open = [];
   for (const d of S.devices) for (const [n, s] of ((d.meta || {}).suggestions || []).entries())
@@ -1860,6 +1912,10 @@ function loadAudit() {
 
 // ------------------------------------------------------------ Aktionen
 const ACT = {
+  patchRefresh: () => renderPatch(true),
+  patchPk: d => patchPackages(+d.id),
+  patchAssign: d => openForm(`${esc(d.host)} zuordnen`, [['device_id', 'Gerät', 'select', S.devices.filter(x => x.type !== 'group' && !PASSIVE.has(x.type)).sort((a, b) => a.name.localeCompare(b.name, 'de')).map(x => [x.id, x.name])]], {}, async v => { await api('POST', `/api/reports/${d.id}/assign`, v); await load(true); renderPatch(true); }),
+  patchDrop: d => { if (confirm(`Meldungen von „${d.host}“ verwerfen? Meldet sich der Rechner wieder, erscheint er erneut.`)) run(async () => { await api('DELETE', '/api/reports/' + d.id); renderPatch(true); }, 'Verworfen'); },
   svcMode: d => { svcMode = d.m; try { localStorage.setItem('homeatlas.svcmode', svcMode); } catch (e) { /* gilt bis zum Neuladen */ } renderServices(true); },
   svcNew: () => svcForm({}),
   svcEdit: d => { const s = SVC && SVC.services.find(x => x.id === +d.id); if (s) svcForm(s); },

@@ -223,6 +223,26 @@ HomeAtlas meldet unter „Auffällig“:
 
 Wer die API erreicht, kann Caddy vollständig umkonfigurieren. Den Port deshalb per Firewall nur für den HomeAtlas-Host öffnen. Diese Konfiguration ist nicht gegen eine echte Installation geprüft; meldet Caddy 403, stimmt der Eintrag unter `origins` nicht mit der Adresse überein, die in HomeAtlas eingetragen ist.
 
+### Patchstand: Melder auf den Hosts
+
+Die Seite **Patchstand** zeigt je Rechner offene Updates (mit Anteil Sicherheitsupdates), einen ausstehenden Neustart, die vollste Platte und fehlgeschlagene Dienste. Die Daten kommen von einem kleinen Skript auf dem Rechner, das sich einmal am Tag meldet. HomeAtlas greift dafür nicht selbst auf die Rechner zu, es braucht also keine SSH-Schlüssel und keine Admin-Konten.
+
+1. Unter **System → API-Schlüssel** einen Schlüssel mit dem Recht **Melden** erzeugen.
+2. Linux (Debian, Ubuntu, Proxmox, RHEL und Verwandte, openSUSE, Alpine, Arch mit `checkupdates`), als root:
+   ```
+   curl -fsSO http://homeatlas:8099/static/report/homeatlas-report.sh
+   sh homeatlas-report.sh --install http://homeatlas:8099 ha_DEIN_SCHLUESSEL
+   ```
+3. Windows (PowerShell 5.1 als Administrator):
+   ```
+   .\HomeAtlas.SendReport.v1.ps1 -SaveToken
+   .\HomeAtlas.SendReport.v1.ps1 -Install -Url http://homeatlas:8099
+   ```
+
+Der Melder ändert nichts am System. Unter Linux liest er, was der Paketmanager bereits weiß; mit `REFRESH=1` in `/etc/homeatlas-report.conf` holt er vorher die Paketlisten. Ein Rechner wird über seine IP-Adresse oder seinen Namen dem Gerät zugeordnet, sonst erscheint er unter „Melder ohne Gerät“.
+
+Als Problem gelten: Sicherheitsupdates, ausstehender Neustart, Platte ab 85 % (ab 92 % dringend), fehlgeschlagene Dienste, eine um mehr als zwei Minuten falsche Uhr und eine Meldung, die länger als das Doppelte des Abstands ausbleibt. Für jedes neu aufgetretene Problem geht einmal eine Benachrichtigung raus.
+
 ## Typische Abläufe
 
 - **Erster Überblick:** Netzwerke mit Subnetz anlegen → Scan → unter *Funde* übernehmen → Anbindungen einrichten → *Auto-Layout*.
