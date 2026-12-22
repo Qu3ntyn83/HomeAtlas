@@ -139,8 +139,8 @@ def opnsense_firmware_parse(r):
 
 
 def _vkey(v):
-    """Versionsvergleich ohne Zusatzpaket: 24.7.10_1 < 24.7.11 < 25.1."""
-    return [int(x) if x.isdigit() else x for x in re.split(r"[._\-]", str(v or "")) if x]
+    """Versionsvergleich ohne Zusatzpaket: 24.7.10_1 < 24.7.11 < 25.1. Vorabversionen (26.1.r1) liegen vor 26.1.1."""
+    return [(1, int(x), "") if x.isdigit() else (0, 0, x) for x in re.split(r"[._\-]", str(v or "")) if x]   # Text (26.1.r1, 26.1.b) sortiert vor Zahlen
 
 
 def opnsense_firmware(integ, cli):
@@ -152,7 +152,10 @@ def opnsense_firmware(integ, cli):
         return "Firmware-Stand: Recht „System: Firmware“ fehlt" if e.code in (401, 403) else ""
     except Exception:  # noqa: BLE001
         return ""
-    item = opnsense_firmware_parse(r)
+    try:
+        item = opnsense_firmware_parse(r)
+    except Exception:  # noqa: BLE001 – ein unerwartetes Versionsformat darf den VLAN- und IPAM-Abgleich nicht abbrechen
+        return "Firmware-Stand nicht lesbar"
     if not item:
         return ""
     host = endpoint(integ["config"], 443)[1]
