@@ -1660,7 +1660,7 @@ async function renderPatch(keep) {
   try { PATCH = await api('GET', '/api/patchstate'); } catch (e) { if (view === 'patch') main.innerHTML = `<div class="page"><h2>Patchstand</h2><p class="muted">${esc(e.message)}</p></div>`; return; }
   if (view !== 'patch' || gen !== patchGen) return;
   const p = PATCH, since = t => { const s = p.now - t; return s < 5400 ? Math.max(1, Math.round(s / 60)) + ' min' : s < 172800 ? Math.round(s / 3600) + ' h' : Math.round(s / 86400) + ' Tagen'; };
-  const upd = r => { const x = r.report; if (!x) return r.firmware ? `<b class="lv warn">${r.firmware} Firmware</b>` : '<span class="lv ok">aktuell</span>';
+  const upd = r => { const x = r.report; if (!x) return r.firmware ? `<b class="lv warn">${r.firmware} ${r.firmware === 1 ? 'Update' : 'Updates'}</b>` : '<span class="lv ok">aktuell</span>';
     if (x.updates == null) return '<span class="muted">unbekannt</span>';
     return x.updates ? `<b class="lv ${x.security ? 'bad' : 'warn'}">${x.updates}</b>${x.security ? ` <span class="lv bad">davon ${x.security} Sicherheit</span>` : ''}` : '<span class="lv ok">aktuell</span>'; };
   const disk = r => { const ds = ((r.report || {}).disks || []).slice().sort((a, b) => b.used_pct - a.used_pct); if (!ds.length) return '<span class="muted">–</span>';
@@ -1901,6 +1901,8 @@ function renderSystem() {
     `<label>Gültig für (Tage, leer = unbegrenzt)<input name="days" type="number" min="0" max="3650"></label>` +
     `<div class="acts" style="margin:0"><button class="btn pri">Schlüssel erzeugen</button></div></form><div id="newkey"></div>` +
     `<p class="muted" style="margin:10px 0 0;font-size:12.5px">Für Skripte und Werkzeuge, die ohne Anmeldung auf HomeAtlas zugreifen: <code>Authorization: Bearer &lt;Schlüssel&gt;</code>. Ein Schlüssel hat nie Admin-Rechte. Er wird nur einmal angezeigt.</p></div>` +
+    `<h3 class="faint" style="margin-top:24px">Abfragen ins Internet</h3><div class="box"><div id="srcbox" class="muted">lädt …</div>` +
+    `<p class="muted" style="margin:10px 0 0;font-size:12.5px">Ab Werk aus. Übertragen werden nur Produktnamen wie „debian“ und die Namen und Tags der Container-Images, keine Gerätedaten. Eingeschaltete Quellen fragt HomeAtlas einmal am Tag ab. Cloudflare schaltest du über die Anbindung.</p></div>` +
     `<h3 class="faint" style="margin-top:24px">Zugangsdaten</h3><div class="box"><div id="vaultbox" class="muted">lädt …</div></div>` +
     `<h3 class="faint" style="margin-top:24px">Protokoll</h3><div class="box"><div id="auditbox" class="muted">lädt …</div>` +
     `<p class="muted" style="margin:10px 0 0;font-size:12.5px">Hier steht, was HomeAtlas an anderen Systemen geändert hat (zum Beispiel DNS-Einträge) und wer es ausgelöst hat.</p></div>`;
@@ -1927,7 +1929,7 @@ function renderSystem() {
   });
   $('#setf').addEventListener('submit', e => { e.preventDefault(); run(() => api('POST', '/api/settings/save', vals(e.target)), 'Gespeichert'); });
   $('#bkf').addEventListener('submit', e => { e.preventDefault(); run(() => api('POST', '/api/settings/save', vals(e.target)), 'Gespeichert'); });
-  loadBackups(); loadNotifiers(); loadKeys(); loadVault(); loadAudit();
+  loadBackups(); loadNotifiers(); loadKeys(); loadVault(); loadAudit(); loadSources();
   $('#keyf').addEventListener('submit', async e => {
     e.preventDefault();
     try {
@@ -1951,6 +1953,17 @@ function renderSystem() {
 
 const KEYROLE = {report: 'Melden', read: 'Lesen', write: 'Ändern'};
 const stamp = t => t ? new Date(t * 1000).toLocaleString('de-DE', {day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit'}) : '';
+const SRCHELP = {src_endoflife: 'Bis wann bekommt ein Betriebssystem noch Updates? Abgelaufene Systeme erscheinen im Patchstand.', src_registry: 'Gibt es zum Tag eines Container-Images ein neueres Abbild? Vergleicht die Prüfsumme mit der Registry (Docker Hub, ghcr.io und andere).'};
+function loadSources() {
+  api('GET', '/api/sources').then(r => {
+    const box = $('#srcbox'); if (!box) return;
+    box.className = '';
+    box.innerHTML = Object.entries(r).map(([k, v]) => `<div class="rowl" style="flex-wrap:wrap;align-items:flex-start"><label class="chk" style="margin:0;flex:1;min-width:220px"><input type="checkbox" data-src="${k}"${v.enabled ? ' checked' : ''}><span><b>${esc(v.label)}</b><br><span class="muted" style="font-size:12.5px">${SRCHELP[k] || ''}</span>` +
+      `${v.last ? `<br><span class="muted" style="font-size:12px">Zuletzt ${stamp(v.last)}: ${esc(v.result || '')}</span>` : ''}</span></label>` +
+      `${v.enabled ? `<button class="btn sm" data-act="srcRun" data-k="${k}">Jetzt abfragen</button>` : ''}</div>`).join('');
+    box.querySelectorAll('[data-src]').forEach(c => c.addEventListener('change', () => run(async () => { await api('POST', '/api/settings/save', {[c.dataset.src]: c.checked ? '1' : '0'}); loadSources(); }, c.checked ? 'Eingeschaltet' : 'Ausgeschaltet')));
+  }).catch(() => {});
+}
 function loadKeys() {
   api('GET', '/api/auth/keys').then(r => {
     const box = $('#apikeys'); if (!box) return;
@@ -1991,6 +2004,7 @@ function loadAudit() {
 
 // ------------------------------------------------------------ Aktionen
 const ACT = {
+  srcRun: d => run(async () => { toast('Frage ab …'); const r = await api('POST', `/api/sources/${d.k}/run`, {}); await load(true); loadSources(); toast(r.result); }),
   goView: d => { const b = $(`#side button[data-view="${d.v}"]`); if (b) b.click(); },
   taskNew: () => taskForm({}),
   taskEdit: d => { const t = TASKS && TASKS.tasks.find(x => x.id === +d.id); if (t) taskForm(t); },

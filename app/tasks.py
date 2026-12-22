@@ -6,7 +6,7 @@ ablaufendes Zertifikat). Sie werden nicht gespeichert und verschwinden, sobald d
 """
 from fastapi import APIRouter, Body, HTTPException, Request
 
-from . import db, monitor, reports, services, types, updates
+from . import db, monitor, reports, services, sources, types, updates
 
 router = APIRouter()
 DAY = 86400
@@ -27,6 +27,9 @@ def derived(now=None):
                     "units": "Fehlgeschlagene Dienste prüfen", "stale": "Melder prüfen", "skew": "Uhrzeit prüfen",
                     "update_error": "Paketverwaltung prüfen"}.get(key, "Platz schaffen" if key.startswith("disk:") else "Prüfen")
             out.append({"key": f"rep:{d['id']}:{key}", "title": f"{what}: {d['name']}", "detail": text, "level": lvl,
+                        "device_id": d["id"], "area": _area(d), "view": "patch"})
+        for key, lvl, text in sources.eol_problems(meta):
+            out.append({"key": f"eol:{d['id']}", "title": f"Betriebssystem ablösen: {d['name']}", "detail": text, "level": lvl,
                         "device_id": d["id"], "area": _area(d), "view": "patch"})
         for u in updates.pending(d):
             ver = f"{u.get('installed') or '?'} → {u['latest']}" if u.get("latest") else ""

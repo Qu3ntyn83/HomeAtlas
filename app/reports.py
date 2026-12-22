@@ -165,17 +165,17 @@ EXPECT = {"hypervisor", "server", "vm", "lxc", "workstation", "client", "nas"}  
 @router.get("/api/patchstate")
 def patchstate():
     """Eine Zeile je Gerät mit bekanntem Stand, dazu Geräte ohne Stand und Melder ohne Gerät."""
-    from . import types, updates
+    from . import sources, types, updates
     now = db.now()
     rows, unknown = [], []
     for d in db.q("SELECT id, name, type, os, ip, status, parent_id, meta FROM devices ORDER BY name COLLATE NOCASE"):
         meta = d.get("meta") or {}
         rep, fw = meta.get("report"), updates.pending(d)
-        if not rep and not (meta.get("updates") or []):
+        if not rep and not (meta.get("updates") or []) and not meta.get("eol"):
             if types.base(d["type"]) in EXPECT:
                 unknown.append({"id": d["id"], "name": d["name"], "type": d["type"], "ip": d["ip"]})
             continue
-        probs = [{"key": k, "level": lvl, "text": t} for k, lvl, t in problems(rep, now)]
+        probs = [{"key": k, "level": lvl, "text": t} for k, lvl, t in problems(rep, now) + sources.eol_problems(meta)]
         probs += [{"key": "fw:" + u["key"], "level": "warn",
                    "text": f"{u.get('title') or 'Update'}: " + (f"{u.get('installed') or '?'} → {u['latest']}" if u.get("latest") else f"{u.get('count') or ''} Pakete".strip())}
                   for u in fw]
