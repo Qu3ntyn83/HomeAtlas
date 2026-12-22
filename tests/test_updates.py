@@ -68,6 +68,9 @@ class UpdateTests(unittest.TestCase):
     def test_version_order(self):
         self.assertLess(connectors._vkey("24.7.10_1"), connectors._vkey("24.7.11"))
         self.assertLess(connectors._vkey("24.7.11"), connectors._vkey("25.1"))
+        self.assertLess(connectors._vkey("26.1.r1"), connectors._vkey("26.1.1"))          # Zahl gegen Text brach den ganzen Abgleich ab
+        self.assertLess(connectors._vkey("26.1.b_3"), connectors._vkey("26.1.r1"))
+        self.assertTrue(connectors.opnsense_firmware_parse({"status": "none", "product": {"product_version": "26.1.r1", "product_latest": "26.1.1"}})["available"])
 
     def test_synology_parse(self):
         it = connectors.synology_update_parse({"update": {"available": True, "version": "7.2.2-72806"}}, "DSM 7.2.1-69057")
