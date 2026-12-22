@@ -1604,17 +1604,44 @@ async function renderServices(keep) {
   const shown = svcMode === 'tiles' ? o.services.filter(s => s.pinned) : o.services;
   let h = `<div class="page"><div class="bar"><h2>Dienste</h2><div class="seg"><button class="btn sm${svcMode === 'tiles' ? ' on' : ''}" data-act="svcMode" data-m="tiles" aria-pressed="${svcMode === 'tiles'}">Kacheln</button>` +
     `<button class="btn sm${svcMode === 'table' ? ' on' : ''}" data-act="svcMode" data-m="table" aria-pressed="${svcMode === 'table'}">Tabelle</button></div>` +
-    (ro() ? '' : '<button class="btn" data-act="svcNew">+ Dienst</button>') + '</div>';
+    (ro() ? '' : '<button class="btn pri" data-act="svcPublish">Dienst veröffentlichen</button><button class="btn" data-act="svcNew">+ Dienst</button>' + (o.pihole_write ? '<button class="btn" data-act="nameNew">+ DNS-Eintrag</button>' : '')) + '</div>';
   if (!any) h += `<div class="hint"><b>Noch keine Quelle angebunden.</b><br>Unter <b>Anbindungen</b> Pi-hole, Caddy oder Cloudflare eintragen. HomeAtlas liest dann, unter welchen Namen deine Dienste erreichbar sind, und prüft, ob die Kette vom Namen bis zum Dienst stimmt. Dienste lassen sich auch von Hand anlegen.</div>`;
   if (o.findings.length) h += `<div class="box svcfind"><h3 style="margin:0 0 6px">Auffällig (${o.findings.length})</h3>${o.findings.map(f => `<div class="rowl"><span class="dot warn"></span><span>${esc(f)}</span></div>`).join('')}</div>`;
   if (shown.length) h += svcMode === 'tiles' ? `<div class="svcgrid">${shown.map(tile).join('')}</div>`
     : `<div class="box" style="overflow-x:auto"><table class="t svct"><thead><tr><th></th><th>Dienst</th><th>Läuft auf</th><th>Erreichbar</th><th>Zertifikat</th><th>Hinweis</th><th></th></tr></thead><tbody>${shown.map(row).join('')}</tbody></table></div>`;
   else if (any || o.services.length) h += `<p class="muted">${o.services.length ? 'Kein Dienst ist als Kachel markiert. In der Tabelle stehen alle.' : 'Noch keine Dienste. Sie entstehen aus den Caddy-Routen oder von Hand über „+ Dienst“.'}</p>`;
-  if (svcMode === 'table' && o.names.length) h += `<h3 class="faint" style="margin-top:24px">Weitere Namen (${o.names.length})</h3><div class="box" style="overflow-x:auto"><table class="t"><thead><tr><th>Name</th><th>Quelle</th><th>zeigt auf</th><th>Gerät</th><th>Hinweis</th></tr></thead><tbody>` +
+  if (svcMode === 'table' && o.names.length) h += `<h3 class="faint" style="margin-top:24px">Weitere Namen (${o.names.length})</h3><div class="box" style="overflow-x:auto"><table class="t"><thead><tr><th>Name</th><th>Quelle</th><th>zeigt auf</th><th>Gerät</th><th>Hinweis</th><th></th></tr></thead><tbody>` +
     o.names.map(n => `<tr><td class="mono">${esc(n.name)}</td><td>${SRCNAME[n.source] || esc(n.source)}</td><td class="mono">${esc(n.rtype === 'CNAME' ? n.value + (n.target !== n.value ? ' → ' + n.target : '') : n.value)}</td>` +
-      `<td>${n.device_id ? `<a href="#" data-act="show" data-id="${n.device_id}">${esc(n.device)}</a>` : '<span class="muted">–</span>'}</td><td>${n.note ? `<div class="svcnote">${esc(n.note)}</div>` : ''}</td></tr>`).join('') + '</tbody></table></div>';
+      `<td>${n.device_id ? `<a href="#" data-act="show" data-id="${n.device_id}">${esc(n.device)}</a>` : '<span class="muted">–</span>'}</td><td>${n.note ? `<div class="svcnote">${esc(n.note)}</div>` : ''}</td><td>${n.source === 'pihole' && o.pihole_write && !ro() ? `<button class="btn sm bad" data-act="nameDel" data-n="${esc(n.name)}" data-t="${n.rtype === 'CNAME' ? 'CNAME' : 'A'}" data-v="${esc(n.value)}" aria-label="${esc(n.name)} in Pi-hole löschen">Löschen</button>` : ''}</td></tr>`).join('') + '</tbody></table></div>';
   if (any) h += `<p class="muted" style="font-size:12.5px;margin-top:14px">Quellen: ${Object.entries(src).filter(([, v]) => v).map(([k]) => SRCNAME[k]).join(', ')}. „intern“ heißt: der Name ist im eigenen DNS eingetragen. „öffentlich“: er steht bei Cloudflare. „Proxy“: Caddy nimmt ihn an und leitet weiter.</p>`;
   main.innerHTML = h + '</div>';
+}
+function publishForm() {
+  const o = SVC || {}, devs = S.devices.filter(d => d.type !== 'group' && !PASSIVE.has(d.type)).sort((a, b) => a.name.localeCompare(b.name, 'de'));
+  if (ro()) return;
+  sel = null;
+  openPanel(`<div class="phead"><h2>Dienst veröffentlichen</h2>${closeBtn}</div><p class="muted" style="margin-top:0">Aus Gerät und Port wird ein Dienst mit eigenem Namen. HomeAtlas legt den Dienst an, setzt auf Wunsch den DNS-Eintrag in Pi-hole und gibt dir den Block für das Caddyfile. An Caddy selbst ändert HomeAtlas nichts.</p>` +
+    `<form class="f" id="pubf"><label>Name im Netz<input name="host" placeholder="immich.home.lan" autocomplete="off" required></label>` +
+    `<label>Läuft auf<select name="device_id" required>${devs.map(d => `<option value="${d.id}">${esc(d.name)}${d.ip ? ' · ' + esc(d.ip) : ''}</option>`).join('')}</select></label>` +
+    `<div class="two"><label>Port des Dienstes<input name="port" type="number" min="1" max="65535" placeholder="2283" required></label><label>Anzeigename (optional)<input name="name" autocomplete="off"></label></div>` +
+    `<label class="chk"><input type="checkbox" name="upstream_tls">Der Dienst selbst spricht HTTPS</label>` +
+    (o.pihole_write ? `<label class="chk"><input type="checkbox" name="dns" checked>DNS-Eintrag in Pi-hole anlegen${o.proxy ? ` (zeigt auf den Proxy ${esc(o.proxy)})` : ''}</label>`
+      : `<p class="muted" style="font-size:12.5px">${o.sources && o.sources.pihole ? 'Schreiben ist in der Pi-hole-Anbindung nicht erlaubt, den DNS-Eintrag setzt du selbst.' : 'Kein Pi-hole angebunden, den DNS-Eintrag setzt du selbst.'}</p>`) +
+    `<div class="acts"><button class="btn pri" type="submit">Veröffentlichen</button><button class="btn" type="button" data-act="cancel">Abbrechen</button></div></form><div id="pubout"></div>`, 'form');
+  comboize($('#pubf select'));
+  $('#pubf').addEventListener('submit', async e => {
+    e.preventDefault();
+    const f = e.target, d = {host: f.elements.host.value.trim(), device_id: +f.elements.device_id.value, port: +f.elements.port.value, name: f.elements.name.value.trim(),
+      upstream_tls: f.elements.upstream_tls.checked ? '1' : '', dns: f.elements.dns && f.elements.dns.checked ? '1' : ''};
+    if (d.dns && !confirm(`In Pi-hole einen DNS-Eintrag für ${d.host} anlegen?`)) return;
+    try {
+      const r = await api('POST', '/api/services/publish', d);
+      $('#pubout').innerHTML = `<h3>Ergebnis</h3>${r.steps.map(x => `<div class="rowl" style="align-items:baseline"><span class="dot ${x.ok === true ? 'online' : x.ok === false ? 'offline' : 'warn'}"></span><span>${esc(x.text)}</span></div>`).join('')}` +
+        (r.caddy_block ? `<pre class="cmd" style="margin-top:10px">${esc(r.caddy_block)}</pre><div class="acts"><button class="btn sm" type="button" data-act="ipamCopy" data-v="${esc(r.caddy_block)}">Block kopieren</button></div>` : '');
+      f.querySelector('button[type=submit]').disabled = true;
+      await load(true); panelMode = 'publish'; renderServices(true);
+    } catch (x) { toast(x.message, true); }
+  });
 }
 function svcForm(s) {
   const isNew = !s.id;
@@ -1978,6 +2005,10 @@ const ACT = {
   patchDrop: d => { if (confirm(`Meldungen von „${d.host}“ verwerfen? Meldet sich der Rechner wieder, erscheint er erneut.`)) run(async () => { await api('DELETE', '/api/reports/' + d.id); renderPatch(true); }, 'Verworfen'); },
   svcMode: d => { svcMode = d.m; try { localStorage.setItem('homeatlas.svcmode', svcMode); } catch (e) { /* gilt bis zum Neuladen */ } renderServices(true); },
   svcNew: () => svcForm({}),
+  svcPublish: () => publishForm(),
+  nameNew: () => openForm('DNS-Eintrag in Pi-hole', [['name', 'Name', 'text', 'wiki.home.lan'], ['rtype', 'Art', 'select', [['A', 'A: Name zeigt auf eine IP-Adresse'], ['CNAME', 'CNAME: Name zeigt auf einen anderen Namen']]], ['value', 'Ziel (IP-Adresse oder Name)', 'text', (SVC && SVC.proxy) || '192.168.178.40']],
+    {rtype: 'A', value: (SVC && SVC.proxy) || ''}, async d => { await api('POST', '/api/names/pihole', {op: 'add', ...d}); renderServices(true); }),
+  nameDel: d => { if (confirm(`DNS-Eintrag „${d.n}“ in Pi-hole löschen?`)) run(async () => { await api('POST', '/api/names/pihole', {op: 'del', name: d.n, rtype: d.t, value: d.v}); renderServices(true); }, 'In Pi-hole gelöscht'); },
   svcEdit: d => { const s = SVC && SVC.services.find(x => x.id === +d.id); if (s) svcForm(s); },
   svcDel: d => { if (confirm(`Dienst „${d.name}“ löschen? In Caddy, Pi-hole und Cloudflare ändert das nichts.`)) run(async () => { await api('DELETE', '/api/services/' + d.id); closePanel(); await load(true); renderServices(true); }, 'Gelöscht'); },
   delKey: d => { if (confirm(`Schlüssel „${d.name}“ löschen? Skripte, die ihn nutzen, kommen dann nicht mehr an HomeAtlas.`)) api('DELETE', '/api/auth/keys/' + d.id).then(() => { toast('Schlüssel gelöscht'); loadKeys(); loadAudit(); }, x => toast(x.message, true)); },

@@ -22,6 +22,18 @@ HomeAtlas bringt einen MCP-Server mit. Damit kann ein KI-Assistent wie Claude di
 | `homeatlas_networks` | Netze und VLANs |
 | `homeatlas_recent_changes` | letzte Änderungen |
 
+Mit einem Schlüssel mit dem Recht **Ändern** kommen dazu:
+
+| Werkzeug | tut |
+| --- | --- |
+| `homeatlas_create_task` | Aufgabe anlegen |
+| `homeatlas_complete_task` | Aufgabe erledigen |
+| `homeatlas_add_dns_record` | DNS-Eintrag in Pi-hole anlegen |
+| `homeatlas_remove_dns_record` | DNS-Eintrag in Pi-hole löschen |
+| `homeatlas_publish_service` | Dienst anlegen, optional DNS setzen, Caddy-Block liefern |
+
+Die DNS-Werkzeuge brauchen zusätzlich den Schreib-Haken in der Pi-hole-Anbindung. Alle Änderungen an Pi-hole stehen im Protokoll, mit dem Namen des Schlüssels.
+
 ## Einbinden
 
 **Claude Code** spricht HTTP direkt:

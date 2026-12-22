@@ -243,6 +243,18 @@ Der Melder ändert nichts am System. Unter Linux liest er, was der Paketmanager 
 
 Als Problem gelten: Sicherheitsupdates, ausstehender Neustart, Platte ab 85 % (ab 92 % dringend), fehlgeschlagene Dienste, eine um mehr als zwei Minuten falsche Uhr und eine Meldung, die länger als das Doppelte des Abstands ausbleibt. Für jedes neu aufgetretene Problem geht einmal eine Benachrichtigung raus.
 
+### Schreiben: Pi-hole und „Dienst veröffentlichen“
+
+Mit dem Haken „Lokale DNS-Einträge anlegen und löschen erlauben“ in der Pi-hole-Anbindung kann HomeAtlas A- und CNAME-Einträge in Pi-hole anlegen und löschen. Pi-hole lässt das mit einem App-Passwort nur zu, wenn dort `webserver.api.app_sudo` eingeschaltet ist. Jede Änderung steht unter **System → Protokoll**. Zeilen, die in Pi-hole mehrere Namen enthalten, fasst HomeAtlas nicht an.
+
+**Dienst veröffentlichen** (Seite Dienste) fragt Name, Gerät und Port ab und erledigt dann drei Dinge:
+
+1. legt den Dienst in HomeAtlas an,
+2. setzt auf Wunsch den DNS-Eintrag in Pi-hole (er zeigt auf den Reverse Proxy),
+3. gibt den passenden Block für das Caddyfile aus.
+
+An Caddy ändert HomeAtlas bewusst nichts: Die Admin-API schreibt nur in die laufende Konfiguration, beim nächsten Neuladen aus dem Caddyfile wäre die Änderung weg.
+
 ### MCP und Home Assistant
 
 - **MCP-Server** unter `/mcp`: Ein KI-Assistent kann Geräte, Dienste, Patchstand und Aufgaben direkt abfragen. Einrichtung und Grenzen: [docs/mcp.md](docs/mcp.md)
