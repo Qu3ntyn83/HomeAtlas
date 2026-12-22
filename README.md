@@ -192,6 +192,37 @@ Firmware, Netzwerkkarten, Platten und Volumes und meldet sich wieder ab. Ports: 
 wählen: die BMC-Adresse wird dann dessen zusätzliche Adresse „IPMI“, die Kacheln (Mainboard, Zustand, Sensoren, Netzteile) erscheinen am Server.
 Ältere Boards brauchen eine aktuelle BMC-Firmware für Redfish.
 
+### Dienste: Pi-hole, Caddy, Cloudflare
+
+Die Seite **Dienste** zeigt, unter welchen Namen ein Dienst erreichbar ist und auf welchem Gerät er läuft. Alle drei Anbindungen lesen nur.
+
+| Anbindung | liest | braucht |
+| --- | --- | --- |
+| Pi-hole (ab Version 6) | lokale DNS-Einträge und CNAMEs | App-Passwort (Einstellungen → Weboberfläche / API) |
+| Caddy | Routen der Admin-API, Ablauf der Zertifikate | erreichbare Admin-API, siehe unten |
+| Cloudflare DNS | öffentliche A-, AAAA- und CNAME-Einträge | API-Token mit „Zone → DNS → Lesen“ |
+
+Host-Overrides einer angebundenen OPNsense zählen ebenfalls als interne Namen. Aus jeder Caddy-Route entsteht ein Dienst; Name, Icon, Gerät und Notiz lassen sich danach frei ändern und bleiben beim nächsten Abgleich erhalten.
+
+HomeAtlas meldet unter „Auffällig“:
+
+- ein interner Name zeigt auf den Reverse Proxy, dort gibt es aber keine Route
+- eine Route hat keinen internen DNS-Eintrag
+- der interne Eintrag zeigt nicht auf den Reverse Proxy
+- ein Zertifikat läuft in weniger als 14 Tagen ab (dazu kommt eine Benachrichtigung)
+
+**Caddy-Admin-API freigeben.** Ab Werk lauscht sie nur auf `localhost:2019` und hat keine Anmeldung. Läuft Caddy auf einem anderen Host als HomeAtlas, im globalen Block des Caddyfile zum Beispiel:
+
+```
+{
+	admin 192.168.178.40:2019 {
+		origins 192.168.178.40:2019
+	}
+}
+```
+
+Wer die API erreicht, kann Caddy vollständig umkonfigurieren. Den Port deshalb per Firewall nur für den HomeAtlas-Host öffnen. Diese Konfiguration ist nicht gegen eine echte Installation geprüft; meldet Caddy 403, stimmt der Eintrag unter `origins` nicht mit der Adresse überein, die in HomeAtlas eingetragen ist.
+
 ## Typische Abläufe
 
 - **Erster Überblick:** Netzwerke mit Subnetz anlegen → Scan → unter *Funde* übernehmen → Anbindungen einrichten → *Auto-Layout*.

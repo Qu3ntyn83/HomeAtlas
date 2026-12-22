@@ -66,6 +66,12 @@ CREATE TABLE IF NOT EXISTS rooms(
 CREATE TABLE IF NOT EXISTS users(
   id INTEGER PRIMARY KEY, username TEXT NOT NULL UNIQUE COLLATE NOCASE, pw TEXT NOT NULL,
   role TEXT NOT NULL DEFAULT 'admin', created REAL, last_login REAL);
+CREATE TABLE IF NOT EXISTS names(
+  id INTEGER PRIMARY KEY, name TEXT NOT NULL, rtype TEXT, value TEXT, source TEXT, integration_id INTEGER,
+  meta TEXT DEFAULT '{}', seen REAL);
+CREATE TABLE IF NOT EXISTS services(
+  id INTEGER PRIMARY KEY, name TEXT NOT NULL, host TEXT, url TEXT, icon TEXT, device_id INTEGER, note TEXT,
+  pinned INTEGER DEFAULT 1, sort INTEGER DEFAULT 0, source TEXT DEFAULT 'manual', meta TEXT DEFAULT '{}');
 CREATE TABLE IF NOT EXISTS sessions(
   token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL, created REAL, expires REAL, ua TEXT);
 """
@@ -209,6 +215,7 @@ def delete_device(did):
             x(f"DELETE FROM {t} WHERE check_id=?", (c["id"],))
     x("DELETE FROM checks WHERE device_id=?", (did,))
     x("UPDATE integrations SET device_id=NULL WHERE device_id=?", (did,))
+    x("UPDATE services SET device_id=NULL WHERE device_id=?", (did,))
     for w in q("SELECT id, aps FROM wlans"):
         if did in (w["aps"] or []):
             update("wlans", w["id"], {"aps": [a for a in w["aps"] if a != did]})

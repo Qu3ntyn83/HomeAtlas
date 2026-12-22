@@ -306,7 +306,7 @@ async function load(silent) {
 }
 function render() {
   main.className = view === 'topo' ? 'canvas' : '';
-  ({insights: renderInsights, topo: renderTopo, monitor: renderMonitor, racks: renderRacks, nets: renderNets, ipam: renderIpam, types: renderTypes, finds: renderFinds, integ: renderInteg, system: renderSystem})[view]();
+  ({insights: renderInsights, topo: renderTopo, monitor: renderMonitor, racks: renderRacks, nets: renderNets, ipam: renderIpam, types: renderTypes, finds: renderFinds, integ: renderInteg, system: renderSystem, services: renderServices})[view]();
 }
 // Seitenmenü: am Desktop ein-/ausklappbar (gemerkt), am Handy als Schublade
 const navStore = v => { try { if (v === undefined) return localStorage.getItem('homeatlas.nav'); localStorage.setItem('homeatlas.nav', v); } catch (e) { /* ohne Speicher gilt die Wahl bis zum Neuladen */ } return null; };
@@ -1074,6 +1074,8 @@ function showDevice(id, keep) {
       `<div class="acts"><button class="btn sm" data-act="newCheck" data-dev="${id}">+ Check</button></div>`; }
   if (integ.length) h += '<h3>Anbindungen</h3>' + integ.map(i => `<div class="rowl"><b>${esc(S.kinds[i.kind].label)}</b><span class="muted">${esc(i.last_status || 'noch nicht synchronisiert')}</span>` +
     `<button class="btn sm" style="margin-left:auto" data-act="sync" data-id="${i.id}">Sync</button></div>`).join('');
+  const svcs = (S.services || []).filter(x => x.device_id === id);
+  if (svcs.length) h += '<h3>Dienste</h3>' + svcs.map(x => `<div class="rowl"><img src="${svcIcon(x)}" width="18" height="18" alt="">${x.url ? `<a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.name)}</a>` : esc(x.name)}<span class="mono muted" style="margin-left:auto;font-size:12px">${esc(x.host || '')}</span></div>`).join('');
   if (links.length) h += '<h3>Verbindungen</h3>' + links.map(l => {
     const o = dev(l.a_id === id ? l.b_id : l.a_id), mp = l.a_id === id ? l.a_port : l.b_port, op = l.a_id === id ? l.b_port : l.a_port;
     return `<div class="rowl">${mp ? `<span class="mono">${esc(mp)}</span><span class="muted">→</span>` : ''}<a href="#" data-act="show" data-id="${o ? o.id : 0}">${esc(o ? o.name : '?')}</a>` +
@@ -1569,6 +1571,53 @@ function checkForm(c) {
 }
 
 // ------------------------------------------------------------ Anbindungen
+// ------------------------------------------------------------ Dienste und Namen
+let SVC = null, svcGen = 0, svcMode = (() => { try { return localStorage.getItem('homeatlas.svcmode') || 'tiles'; } catch (e) { return 'tiles'; } })();
+const SRCNAME = {pihole: 'Pi-hole', opnsense: 'OPNsense', caddy: 'Caddy', cloudflare: 'Cloudflare'};
+const certTxt = s => s.cert_days == null ? '' : s.cert_days < 0 ? 'abgelaufen' : s.cert_days + ' Tage';
+const certCls = s => s.cert_days == null ? '' : s.cert_days < 14 ? 'bad' : s.cert_days < 30 ? 'warn' : 'ok';
+const svcIcon = s => iconUrl(s.icon || (s.host || s.name || 'globe').split('.')[0].toLowerCase());
+async function renderServices(keep) {
+  const gen = ++svcGen;
+  if (!keep || !SVC) main.innerHTML = '<div class="page"><h2>Dienste</h2><p class="muted">Lade Dienste …</p></div>';
+  try { SVC = await api('GET', '/api/services'); } catch (e) { if (view === 'services') main.innerHTML = `<div class="page"><h2>Dienste</h2><p class="muted">${esc(e.message)}</p></div>`; return; }
+  if (view !== 'services' || gen !== svcGen) return;
+  const o = SVC, src = o.sources, any = Object.values(src).some(Boolean);
+  const names = s => [...s.internal.map(n => `<span class="pill nm in" title="intern über ${SRCNAME[n.source]} → ${esc(n.value)}">intern</span>`),
+    ...s.external.map(n => `<span class="pill nm ex" title="öffentlich bei Cloudflare → ${esc(n.value)}${n.proxied ? ' (über Cloudflare geleitet)' : ''}">öffentlich</span>`),
+    s.route ? `<span class="pill nm px" title="Caddy leitet weiter an ${esc(s.upstreams.join(', ') || '–')}">Proxy</span>` : ''].join('');
+  const dot = s => `<span class="dot ${s.notes.length ? 'warn' : s.status === 'offline' ? 'offline' : s.status === 'online' ? 'online' : ''}" title="${esc(s.notes.join(' ') || (s.status === 'offline' ? 'Das Gerät ist nicht erreichbar' : ''))}"></span>`;
+  const tile = s => `<div class="svc"><a class="svcgo" href="${esc(s.url || '#')}"${s.url ? ' target="_blank" rel="noopener"' : ''}><img src="${svcIcon(s)}" width="34" height="34" alt="">` +
+    `<span><b>${esc(s.name)}</b><small class="muted">${esc(s.host || (s.url || '').replace(/^https?:\/\//, ''))}</small></span></a>` +
+    `<div class="svcft">${dot(s)}<span class="muted">${s.device ? esc(s.device) : 'kein Gerät'}</span><span style="margin-left:auto">${names(s)}</span>${ro() ? '' : `<button class="btn sm" data-act="svcEdit" data-id="${s.id}" aria-label="${esc(s.name)} bearbeiten">✎</button>`}</div></div>`;
+  const row = s => `<tr><td>${dot(s)}</td><td><img src="${svcIcon(s)}" width="18" height="18" alt="" style="vertical-align:-4px;margin-right:6px">${s.url ? `<a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.name)}</a>` : esc(s.name)}<div class="muted mono" style="font-size:11.5px">${esc(s.host || '')}</div></td>` +
+    `<td>${s.device_id ? `<a href="#" data-act="show" data-id="${s.device_id}">${esc(s.device || '')}</a>` : '<span class="muted">–</span>'}<div class="muted mono" style="font-size:11.5px">${esc(s.upstreams.join(', '))}</div></td>` +
+    `<td>${names(s) || '<span class="muted">–</span>'}</td><td>${s.cert_days == null ? '<span class="muted">–</span>' : `<span class="cert ${certCls(s)}" title="${esc(s.cert_issuer || '')}">${certTxt(s)}</span>`}</td>` +
+    `<td>${s.notes.map(n => `<div class="svcnote">${esc(n)}</div>`).join('')}</td><td>${ro() ? '' : `<button class="btn sm" data-act="svcEdit" data-id="${s.id}" aria-label="${esc(s.name)} bearbeiten">✎</button>`}</td></tr>`;
+  const shown = svcMode === 'tiles' ? o.services.filter(s => s.pinned) : o.services;
+  let h = `<div class="page"><div class="bar"><h2>Dienste</h2><div class="seg"><button class="btn sm${svcMode === 'tiles' ? ' on' : ''}" data-act="svcMode" data-m="tiles" aria-pressed="${svcMode === 'tiles'}">Kacheln</button>` +
+    `<button class="btn sm${svcMode === 'table' ? ' on' : ''}" data-act="svcMode" data-m="table" aria-pressed="${svcMode === 'table'}">Tabelle</button></div>` +
+    (ro() ? '' : '<button class="btn" data-act="svcNew">+ Dienst</button>') + '</div>';
+  if (!any) h += `<div class="hint"><b>Noch keine Quelle angebunden.</b><br>Unter <b>Anbindungen</b> Pi-hole, Caddy oder Cloudflare eintragen. HomeAtlas liest dann, unter welchen Namen deine Dienste erreichbar sind, und prüft, ob die Kette vom Namen bis zum Dienst stimmt. Dienste lassen sich auch von Hand anlegen.</div>`;
+  if (o.findings.length) h += `<div class="box svcfind"><h3 style="margin:0 0 6px">Auffällig (${o.findings.length})</h3>${o.findings.map(f => `<div class="rowl"><span class="dot warn"></span><span>${esc(f)}</span></div>`).join('')}</div>`;
+  if (shown.length) h += svcMode === 'tiles' ? `<div class="svcgrid">${shown.map(tile).join('')}</div>`
+    : `<div class="box" style="overflow-x:auto"><table class="t svct"><thead><tr><th></th><th>Dienst</th><th>Läuft auf</th><th>Erreichbar</th><th>Zertifikat</th><th>Hinweis</th><th></th></tr></thead><tbody>${shown.map(row).join('')}</tbody></table></div>`;
+  else if (any || o.services.length) h += `<p class="muted">${o.services.length ? 'Kein Dienst ist als Kachel markiert. In der Tabelle stehen alle.' : 'Noch keine Dienste. Sie entstehen aus den Caddy-Routen oder von Hand über „+ Dienst“.'}</p>`;
+  if (svcMode === 'table' && o.names.length) h += `<h3 class="faint" style="margin-top:24px">Weitere Namen (${o.names.length})</h3><div class="box" style="overflow-x:auto"><table class="t"><thead><tr><th>Name</th><th>Quelle</th><th>zeigt auf</th><th>Gerät</th><th>Hinweis</th></tr></thead><tbody>` +
+    o.names.map(n => `<tr><td class="mono">${esc(n.name)}</td><td>${SRCNAME[n.source] || esc(n.source)}</td><td class="mono">${esc(n.rtype === 'CNAME' ? n.value + (n.target !== n.value ? ' → ' + n.target : '') : n.value)}</td>` +
+      `<td>${n.device_id ? `<a href="#" data-act="show" data-id="${n.device_id}">${esc(n.device)}</a>` : '<span class="muted">–</span>'}</td><td>${n.note ? `<div class="svcnote">${esc(n.note)}</div>` : ''}</td></tr>`).join('') + '</tbody></table></div>';
+  if (any) h += `<p class="muted" style="font-size:12.5px;margin-top:14px">Quellen: ${Object.entries(src).filter(([, v]) => v).map(([k]) => SRCNAME[k]).join(', ')}. „intern“ heißt: der Name ist im eigenen DNS eingetragen. „öffentlich“: er steht bei Cloudflare. „Proxy“: Caddy nimmt ihn an und leitet weiter.</p>`;
+  main.innerHTML = h + '</div>';
+}
+function svcForm(s) {
+  const isNew = !s.id;
+  openForm(isNew ? 'Neuer Dienst' : esc(s.name), [['name', 'Name'], ['host', 'Name im Netz (FQDN)', 'text', 'immich.home.lan'], ['url', 'Adresse zum Öffnen', 'text', 'https://…'],
+    ['device_id', 'Läuft auf', 'select', [['', '– unbekannt –'], ...S.devices.filter(d => d.type !== 'group' && !PASSIVE.has(d.type)).sort((a, b) => a.name.localeCompare(b.name, 'de')).map(d => [d.id, d.name])]],
+    ['icon', 'Icon (Name aus dashboard-icons)', 'text', 'immich'], ['note', 'Notiz', 'area'], ['pinned', 'Als Kachel auf der Dienste-Seite zeigen', 'check']],
+    isNew ? {pinned: 1} : s, async d => { await api(isNew ? 'POST' : 'PUT', '/api/services' + (isNew ? '' : '/' + s.id), d); await load(true); renderServices(true); },
+    isNew ? '' : `<button class="btn bad" type="button" data-act="svcDel" data-id="${s.id}" data-name="${esc(s.name)}">Löschen</button>`);
+}
+
 function renderInteg() {
   const open = [];
   for (const d of S.devices) for (const [n, s] of ((d.meta || {}).suggestions || []).entries())
@@ -1811,6 +1860,10 @@ function loadAudit() {
 
 // ------------------------------------------------------------ Aktionen
 const ACT = {
+  svcMode: d => { svcMode = d.m; try { localStorage.setItem('homeatlas.svcmode', svcMode); } catch (e) { /* gilt bis zum Neuladen */ } renderServices(true); },
+  svcNew: () => svcForm({}),
+  svcEdit: d => { const s = SVC && SVC.services.find(x => x.id === +d.id); if (s) svcForm(s); },
+  svcDel: d => { if (confirm(`Dienst „${d.name}“ löschen? In Caddy, Pi-hole und Cloudflare ändert das nichts.`)) run(async () => { await api('DELETE', '/api/services/' + d.id); closePanel(); await load(true); renderServices(true); }, 'Gelöscht'); },
   delKey: d => { if (confirm(`Schlüssel „${d.name}“ löschen? Skripte, die ihn nutzen, kommen dann nicht mehr an HomeAtlas.`)) api('DELETE', '/api/auth/keys/' + d.id).then(() => { toast('Schlüssel gelöscht'); loadKeys(); loadAudit(); }, x => toast(x.message, true)); },
   close: () => { navBack = false; closePanel(); },
   ipamTab: d => { ipamTab = d.t; renderIpam(true); },
