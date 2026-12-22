@@ -243,6 +243,13 @@ Der Melder ändert nichts am System. Unter Linux liest er, was der Paketmanager 
 
 Als Problem gelten: Sicherheitsupdates, ausstehender Neustart, Platte ab 85 % (ab 92 % dringend), fehlgeschlagene Dienste, eine um mehr als zwei Minuten falsche Uhr und eine Meldung, die länger als das Doppelte des Abstands ausbleibt. Für jedes neu aufgetretene Problem geht einmal eine Benachrichtigung raus.
 
+### MCP und Home Assistant
+
+- **MCP-Server** unter `/mcp`: Ein KI-Assistent kann Geräte, Dienste, Patchstand und Aufgaben direkt abfragen. Einrichtung und Grenzen: [docs/mcp.md](docs/mcp.md)
+- **Home Assistant**: `/api/summary` liefert eine Ampel und wenige Zahlen für REST-Sensoren. Beispiel: [docs/home-assistant.md](docs/home-assistant.md)
+
+Beides braucht einen API-Schlüssel mit dem Recht „Lesen“.
+
 ## Typische Abläufe
 
 - **Erster Überblick:** Netzwerke mit Subnetz anlegen → Scan → unter *Funde* übernehmen → Anbindungen einrichten → *Auto-Layout*.

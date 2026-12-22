@@ -32,7 +32,7 @@ ADMIN_ONLY = ("/api/auth/users", "/api/auth/keys", "/api/auth/vault", "/api/audi
 KEY_ROLES = ("report", "read", "write")
 KEY_PREFIX = "ha_"
 REPORT_PATHS = ("/api/report",)                # was ein Schlüssel mit dem Recht „report“ aufrufen darf (nur POST)
-KEY_READ_POST = ()                             # POST-Pfade, die auch ein Lese-Schlüssel nutzen darf
+KEY_READ_POST = ("/mcp",)                      # POST-Pfade, die auch ein Lese-Schlüssel nutzen darf (MCP ist JSON-RPC per POST)
 _fails = {}          # ip -> [anzahl, gesperrt_bis]
 router = APIRouter(prefix="/api/auth")
 
@@ -161,8 +161,8 @@ async def middleware(request: Request, call_next):
         return await call_next(request)
     user = current_user(request)
     if not user:
-        if path.startswith("/api/"):
-            return JSONResponse({"detail": "Nicht angemeldet"}, 401)
+        if path.startswith("/api/") or path == "/mcp":
+            return JSONResponse({"detail": "Nicht angemeldet"}, 401, headers={"WWW-Authenticate": "Bearer"} if path == "/mcp" else None)
         return RedirectResponse("/login", 303)
     if path not in SELF_SERVICE:
         if user["role"] == "read" and request.method not in ("GET", "HEAD", "OPTIONS"):
