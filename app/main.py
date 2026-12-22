@@ -13,14 +13,14 @@ from fastapi import Body, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from . import auth, backup, connectors, db, importer, ipam, monitor, notify, scanner, types, updates, insights, audit, vault, services, reports, tasks, mcp
+from . import auth, backup, connectors, db, importer, ipam, monitor, notify, scanner, types, updates, insights, audit, vault, services, reports, tasks, mcp, sources
 
 STATIC = Path(__file__).parent / "static"
 ICON_CACHE = db.DATA / "icons"
 ICON_SOURCES = ["https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/{}.svg",
                 "https://raw.githubusercontent.com/homarr-labs/dashboard-icons/main/svg/{}.svg"]
 _icon_miss = {}
-VERSION = "0.36.0"
+VERSION = "0.37.0"
 
 
 def _build_id():
@@ -82,6 +82,7 @@ def _scheduler():
             services.cert_alerts()
             reports.tick()
             tasks.tick()
+            sources.tick()
             scanner.due_scans()
         except Exception as e:  # noqa: BLE001
             print("scheduler:", e, flush=True)
@@ -261,6 +262,20 @@ def save_settings(data: dict = Body(...)):
         if k in db.DEFAULTS:
             db.x("INSERT OR REPLACE INTO settings(key,value) VALUES(?,?)", (k, str(v)))
     return {"ok": True}
+
+
+@app.get("/api/sources")
+def get_sources():
+    return sources.status()
+
+
+@app.post("/api/sources/{key}/run")
+def run_source(key: str):
+    if key not in sources.JOBS:
+        raise HTTPException(404, "Unbekannte Quelle")
+    if not sources.enabled(key):
+        raise HTTPException(400, "Diese Quelle ist ausgeschaltet")
+    return {"result": sources.run(key)}
 
 
 # ---------------------------------------------------------------- Scanner

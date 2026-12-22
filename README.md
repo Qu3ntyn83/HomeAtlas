@@ -192,6 +192,17 @@ Firmware, Netzwerkkarten, Platten und Volumes und meldet sich wieder ab. Ports: 
 wählen: die BMC-Adresse wird dann dessen zusätzliche Adresse „IPMI“, die Kacheln (Mainboard, Zustand, Sensoren, Netzteile) erscheinen am Server.
 Ältere Boards brauchen eine aktuelle BMC-Firmware für Redfish.
 
+### Abfragen ins Internet (abschaltbar)
+
+Unter **System → Abfragen ins Internet** lassen sich zwei Quellen einschalten. Beide sind ab Werk aus und laufen dann einmal am Tag.
+
+| Quelle | fragt | überträgt |
+| --- | --- | --- |
+| endoflife.date | bis wann ein Betriebssystem noch Updates bekommt | den Produktnamen, zum Beispiel `debian` |
+| Container-Registry | ob es zum Tag eines Images ein neueres Abbild gibt | Image-Name und Tag an die jeweilige Registry |
+
+Abgelaufene oder bald ablaufende Systeme und Container mit neuerem Image erscheinen im Patchstand und als abgeleitete Aufgabe. Erkannt werden Debian, Ubuntu, Proxmox VE, Alpine, Rocky, Alma, RHEL, Fedora, openSUSE Leap, OPNsense, Windows Server und Windows 10/11. Selbst gebaute Images und Images, die auf eine Prüfsumme festgelegt sind, werden übersprungen. Die QNAP-Firmware kommt ohne Internetabfrage von HomeAtlas aus: Das NAS prüft selbst, HomeAtlas liest das Ergebnis.
+
 ### Dienste: Pi-hole, Caddy, Cloudflare
 
 Die Seite **Dienste** zeigt, unter welchen Namen ein Dienst erreichbar ist und auf welchem Gerät er läuft. Alle drei Anbindungen lesen nur.

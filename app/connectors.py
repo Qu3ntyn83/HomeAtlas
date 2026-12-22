@@ -387,6 +387,10 @@ def sync_docker(integ):
     if parent != integ.get("device_id"):
         db.update("integrations", integ["id"], {"device_id": parent})
     seen = set()
+    try:                                                   # Registry-Digests je Image, für den Vergleich mit der Registry
+        digests = {im.get("Id"): [r.split("@", 1)[1] for r in im.get("RepoDigests") or [] if "@" in r] for im in get("/images/json")}
+    except Exception:  # noqa: BLE001 – ein Socket-Proxy ohne Freigabe für /images soll den Abgleich nicht verhindern
+        digests = {}
     for ct in get("/containers/json?all=1"):
         name = (ct.get("Names") or ["/?"])[0].lstrip("/")
         pub = sorted({p["PublicPort"] for p in ct.get("Ports", []) if p.get("PublicPort")})
@@ -396,7 +400,8 @@ def sync_docker(integ):
                 "note": ct.get("Image", "").split("@")[0], "status": "online" if running else "offline",
                 "last_seen": db.now() if running else None, "ports": pub,
                 "url": f"http://{host}:{pub[0]}" if pub else None,
-                "meta": {"compose": labels.get("com.docker.compose.project"), "state": ct.get("Status")}}
+                "meta": {"compose": labels.get("com.docker.compose.project"), "state": ct.get("Status"),
+                         "image": ct.get("Image", ""), "digests": digests.get(ct.get("ImageID")) or []}}
         _upsert(integ, f"ctr/{name}", data)
         seen.add(f"ctr/{name}")
     _prune(integ, "ctr/", seen)
@@ -813,6 +818,15 @@ def qnap_parse(sysinfo, disks=None, volumes=None):
     return out
 
 
+def qnap_firmware_parse(root):
+    """Antwort von sysRequest.cgi?subfunc=firm_update → neue Version ('' = aktuell), None wenn die Antwort nichts dazu sagt."""
+    node = root.find(".//newVersion") if root is not None else None
+    if node is None:
+        return None
+    v = (node.text or "").strip()
+    return "" if v.lower() in ("", "none", "null", "0") else v
+
+
 def sync_qnap(integ):
     c = integ["config"]
     raw = (c.get("host") or "").strip()
@@ -854,6 +868,10 @@ def sync_qnap(integ):
             except RuntimeError:
                 extra.append(None)                   # ältere Firmware kennt nicht jeden Abruf
         info = qnap_parse(sysinfo, *extra)
+        try:
+            newfw = qnap_firmware_parse(call(f"sys/sysRequest.cgi?subfunc=firm_update&sid={q}"))
+        except RuntimeError:
+            newfw = None                             # Abruf nicht möglich: kein Urteil
     finally:
         try:
             call(f"authLogout.cgi?logout=1&sid={urllib.parse.quote(sid)}")
@@ -862,6 +880,10 @@ def sync_qnap(integ):
 
     dev, nics = apply_host(integ, info, host, kind="qnap", vendor="QNAP", icon="qnap", dtype="nas",
                            os_name=f"{info['platform']} {info['fw']}".strip(), url=f"{scheme}://{host}:{port}")
+    if newfw is not None:
+        from . import updates
+        updates.record(dev, "qnap", [{"key": "qnap:firmware", "title": "Firmware", "installed": info["fw"], "latest": newfw or None,
+                                      "available": bool(newfw)}])
     disks = sum(1 for h in info["hw"] if h["label"].startswith("SCHACHT"))
     warn = f" · ⚠ {info['bad_disks']} Platte(n) mit SMART-Warnung" if info["bad_disks"] else ""
     return f"{info['name'] or host} · {info['model']} · {len(nics)} Netzwerkkarten, {disks} Platten, {len(info['pools'])} Volumes{warn}"

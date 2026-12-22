@@ -98,7 +98,8 @@ COLUMNS = {
 }
 DEFAULTS = {"scan_interval_min": "60", "sync_interval_min": "15", "snmp_community": "public",
             "title": "HomeAtlas", "notify_url": "", "dns_domain": "",
-            "backup_enabled": "1", "backup_hour": "3", "backup_keep": "14"}
+            "backup_enabled": "1", "backup_hour": "3", "backup_keep": "14",
+            "src_endoflife": "0", "src_registry": "0"}
 
 
 def conn():
