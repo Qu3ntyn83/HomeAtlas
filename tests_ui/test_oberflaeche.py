@@ -1,0 +1,157 @@
+import time
+
+import pytest
+
+from tests_ui.conftest import Ui
+
+VIEWS = ["insights", "topo", "monitor", "services", "patch", "backups", "tasks", "racks", "nets", "ipam", "finds", "integ", "system"]
+
+
+@pytest.mark.parametrize("view", VIEWS)
+def test_ansicht_oeffnet_ohne_fehler(ui, lab, view):
+    page = ui.go(view)
+    assert len(page.inner_text("#main").strip()) > 15 or view == "topo"
+    assert ui.overflow() <= 0
+
+
+@pytest.mark.parametrize("view", VIEWS)
+def test_handy_kein_seitliches_scrollen(phone, lab, view):
+    phone.go(view)
+    assert phone.overflow() <= 0, f"{view} ist auf 390 px breiter als der Bildschirm"
+
+
+def test_topologie_buendelt_und_merkt_den_schalter(ui, lab):
+    page = ui.go("topo")
+    count = lambda sel: page.locator(sel).count()                                   # noqa: E731
+    assert count("#links .bundle") == 1
+    assert "6× WLAN" in page.locator("#links .bundle text").first.text_content()
+    bundled = count("#links .link")
+    page.click('[data-act="bundle"]')
+    page.wait_for_timeout(200)
+    assert count("#links .bundle") == 0 and count("#links .link") == bundled + 5
+    page.reload()
+    page.wait_for_function("typeof S !== 'undefined' && !!S && Array.isArray(S.devices)")
+    assert page.evaluate("bundleOn") is False                                        # gilt je Browser weiter
+    page.click('[data-act="bundle"]')
+    page.wait_for_timeout(200)
+    assert count("#links .bundle") == 1
+
+
+def test_buendel_listet_einzelverbindungen_und_gewaehltes_geraet_bekommt_eigene_linie(ui, lab):
+    page = ui.go("topo")
+    x, y = page.evaluate("(()=>{const h=document.querySelector('#links .bundle .hit');const q=h.getPointAtLength(h.getTotalLength()/2);const m=h.getScreenCTM();return [q.x*m.a+m.e,q.y*m.d+m.f]})()")
+    page.mouse.click(x, y)
+    page.wait_for_selector("#panel h2")
+    assert "6 Verbindungen" in page.inner_text("#panel h2")
+    page.evaluate("closePanel()")
+    page.evaluate(f"ACT.show({{id: {lab['Lampe 3']}}})")
+    page.wait_for_timeout(250)
+    assert page.locator("#links .link.own").count() == 1
+    assert "5× WLAN" in page.locator("#links .bundle text").first.text_content()
+    page.evaluate("closePanel()")
+    page.wait_for_timeout(200)
+    assert page.locator("#links .link.own").count() == 0
+
+
+def test_geraet_anlegen_bearbeiten_loeschen(ui, lab):
+    page = ui.go("topo")
+    page.evaluate("ACT.show({id: %d})" % lab["PC"])
+    page.wait_for_selector("#panel")
+    page.click('#panel button:has-text("Bearbeiten")')
+    page.fill("#panel [name=note]", "steht im Büro")
+    page.click("#panel button[type=submit]")
+    page.wait_for_function("id => (S.devices.find(d => d.id === id) || {}).note === 'steht im Büro'", arg=lab["PC"])
+    new = ui.app.device(name="Wegwerfgerät", type="client")
+    ui.reload_state()
+    assert page.evaluate("id => !!S.devices.find(d => d.id === id)", new)
+    ui.app.api.delete(f"/api/devices/{new}")
+    ui.reload_state()
+    assert not page.evaluate("id => !!S.devices.find(d => d.id === id)", new)
+
+
+def test_dashboard_saetze_und_ausfallpruefung(ui, lab):
+    ui.app.api.put(f"/api/devices/{lab['PC']}", json={"name": "Büro-PC"})
+    ui.reload_state()
+    page = ui.go("insights")
+    page.wait_for_selector("#ins-hist .ins-event")
+    text = page.inner_text("#ins-hist")
+    assert "heißt jetzt „Büro-PC“" in text and "{" not in text                       # Sätze, kein JSON
+    page.click(".ins-pick .cbin")
+    page.keyboard.type("Switch B")
+    page.keyboard.press("Enter")
+    page.wait_for_selector(".ins-sum")
+    out = page.inner_text("#ins-impact")
+    assert "Vom Internetzugang abgeschnitten" in out and "NAS" in out
+    assert "Büro-PC" in out.split("nicht betroffen")[1]                              # hat WLAN als zweiten Weg
+    ui.app.api.put(f"/api/devices/{lab['PC']}", json={"name": "PC"})
+
+
+def test_aufgaben_anlegen_und_erledigen(ui, lab):
+    page = ui.go("tasks")
+    page.click('[data-act="taskNew"]')
+    page.fill("#panel [name=title]", "Filter reinigen")
+    page.fill("#panel [name=due]", "2020-01-01")
+    page.click("#panel button[type=submit]")
+    page.wait_for_selector(".task.overdue")
+    assert "Filter reinigen" in page.inner_text(".task.overdue")
+    assert "NAS" in page.inner_text(".lage")                                         # das NAS ist offline, also steht es in der Lage
+    page.click(".task.overdue .tick")
+    page.wait_for_selector(".task.overdue", state="detached")
+
+
+def test_patchstand_zeigt_meldung_mit_meldeschluessel(ui, lab):
+    key = ui.app.api.post("/api/auth/keys", json={"name": "Melder", "role": "report"}).json()["token"]
+    import httpx
+    with httpx.Client(base_url=ui.app.url, trust_env=False, headers={"Authorization": "Bearer " + key}) as k:
+        r = k.post("/api/report", json={"host": "host", "ips": ["192.168.1.20"], "os": "Debian 12", "now": time.time(),
+                                        "updates": {"total": 7, "security": 2, "reboot": True}, "disks": [{"mount": "/", "used_pct": 95, "size_gb": 50}]})
+        assert r.json()["matched"] is True
+        assert k.get("/api/state").status_code == 403                                # der Schlüssel darf sonst nichts
+    page = ui.go("patch")
+    page.wait_for_selector(".svct")
+    row = page.inner_text(".svct tbody tr >> nth=0")
+    assert "Host" in row and "davon 2 Sicherheit" in row and "steht aus" in row and "95 %" in row
+
+
+def test_anbindungen_fehler_oben_gruppen_und_suche(ui, lab):
+    a = ui.app.api
+    for n in range(8):
+        a.post("/api/integrations", json={"kind": "snmp", "name": f"Switch-{n}", "enabled": 0, "config": {"host": f"192.0.2.{n + 1}", "community": "public"}})
+    bad = a.post("/api/integrations", json={"kind": "qnap", "name": "Kaputt", "enabled": 0, "config": {"host": "127.0.0.1", "port": "9", "user": "a", "password": "b"}}).json()["id"]
+    assert a.post(f"/api/integrations/{bad}/sync").json()["status"].startswith("Fehler")
+    ui.reload_state()
+    page = ui.go("integ")
+    assert "Kaputt" in page.inner_text(".igerr")
+    assert page.evaluate("document.querySelector('.igg[data-kind=snmp]').open") is False   # große Gruppe ohne Fehler: zu
+    assert page.evaluate("document.querySelector('.igg[data-kind=qnap]').open") is True
+    assert "SuperGeheim" not in page.content()
+    page.fill("#integq", "switch-3")
+    page.wait_for_timeout(200)
+    assert page.locator(".igg[data-kind] .igr").count() == 1
+    assert page.evaluate("document.activeElement.id") == "integq"
+    page.fill("#integq", "")
+    page.click('[data-act="integPick"]')
+    assert page.locator(".igpick").count() >= 14
+
+
+def test_nur_lesen_sieht_keine_schreibknoepfe(browser, app, lab):
+    r = app.api.post("/api/auth/users", json={"username": "gast", "password": "gast-passwort-1", "role": "read"})
+    assert r.status_code < 300, r.text
+    ui = Ui(browser, app, user={"username": "gast", "password": "gast-passwort-1"})
+    try:
+        for view, forbidden in (("tasks", '[data-act="taskNew"]'), ("services", '[data-act="svcPublish"]'), ("integ", '[data-act="integPick"]')):
+            page = ui.go(view)
+            visible = page.locator(forbidden).count() and page.locator(forbidden).first.is_visible()
+            if visible:                                                              # sichtbar ist erlaubt, wirken darf es nicht
+                page.locator(forbidden).first.click()
+                page.wait_for_timeout(200)
+                assert not page.locator("#panel form").count() or not page.locator("#panel").is_visible(), f"{forbidden} öffnet ein Formular für ein Lesekonto"
+        assert app.api.get("/api/state").status_code == 200
+        import httpx
+        with httpx.Client(base_url=app.url, trust_env=False) as g:
+            g.post("/api/auth/login", json={"username": "gast", "password": "gast-passwort-1"})
+            assert g.post("/api/devices", json={"name": "x", "type": "client"}).status_code == 403
+            assert g.get("/api/auth/keys").status_code == 403
+    finally:
+        ui.close()
+    assert not ui.errors, ui.errors
