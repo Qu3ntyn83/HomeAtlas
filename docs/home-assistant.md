@@ -48,7 +48,7 @@ rest:
         state_class: measurement
 ```
 
-`level` ist `ok`, `warn` oder `bad`. Weitere Felder der Antwort: `devices`, `online`, `checks`, `hosts_reporting`, `hosts_need_action`, `firmware_pending`, `certs_expiring`, `tasks_open`, `updated`.
+`level` ist `ok`, `warn` oder `bad`. Weitere Felder der Antwort: `devices`, `online`, `checks`, `hosts_reporting`, `hosts_need_action`, `firmware_pending`, `certs_expiring`, `backups_failing`, `tasks_open`, `updated`.
 
 ## 3. Karte
 

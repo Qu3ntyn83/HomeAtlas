@@ -192,6 +192,17 @@ Firmware, Netzwerkkarten, Platten und Volumes und meldet sich wieder ab. Ports: 
 wählen: die BMC-Adresse wird dann dessen zusätzliche Adresse „IPMI“, die Kacheln (Mainboard, Zustand, Sensoren, Netzteile) erscheinen am Server.
 Ältere Boards brauchen eine aktuelle BMC-Firmware für Redfish.
 
+### Backups: Proxmox Backup Server und Backrest
+
+Die Seite **Backups** zeigt, wann jedes System zuletzt gesichert wurde, wie voll die Datastores sind und welche Systeme gar nicht gesichert werden. Beide Anbindungen lesen nur.
+
+| Anbindung | liest | braucht |
+| --- | --- | --- |
+| Proxmox Backup Server | Sicherungsgruppen je Datastore, Füllstand | API-Token mit der Rolle „DatastoreAudit“ auf `/datastore` |
+| Backrest (restic) | letzte Sicherung je Plan aus dem Verlauf | Benutzer und Passwort, falls Backrest eine Anmeldung verlangt |
+
+VMs und Container ordnet HomeAtlas über die Proxmox-ID zu, Hosts und Backrest-Pläne über den Namen. Was nicht passt, ordnest du über „Gerät“ von Hand zu; das bleibt beim nächsten Abgleich erhalten. Eine Sicherung gilt nach 36 Stunden als veraltet (je Anbindung einstellbar). Veraltete oder fehlgeschlagene Sicherungen und volle Datastores erscheinen als Aufgabe und lösen einmal eine Benachrichtigung aus.
+
 ### Abfragen ins Internet (abschaltbar)
 
 Unter **System → Abfragen ins Internet** lassen sich zwei Quellen einschalten. Beide sind ab Werk aus und laufen dann einmal am Tag.

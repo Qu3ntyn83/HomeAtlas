@@ -1,5 +1,7 @@
 // ------------------------------------------------------------ Aktionen
 const ACT = {
+  bkRefresh: () => renderBackups(true),
+  bkAssign: d => openForm(`${esc(d.l)} zuordnen`, [['device_id', 'Gerät', 'select', [['', '– automatisch –'], ...S.devices.filter(x => x.type !== 'group' && !PASSIVE.has(x.type)).sort((a, b) => a.name.localeCompare(b.name, 'de')).map(x => [x.id, x.name])]]], {device_id: d.d}, async v => { await api('POST', `/api/backupstate/${d.id}/assign`, v); renderBackups(true); }),
   srcRun: d => run(async () => { toast('Frage ab …'); const r = await api('POST', `/api/sources/${d.k}/run`, {}); await load(true); loadSources(); toast(r.result); }),
   goView: d => { const b = $(`#side button[data-view="${d.v}"]`); if (b) b.click(); },
   taskNew: () => taskForm({}),

@@ -43,6 +43,13 @@ def derived(now=None):
                             "device_id": s.get("device_id"), "area": "apps", "view": "services"})
     except Exception:  # noqa: BLE001 – ohne Dienste gibt es eben keine Zertifikatsaufgaben
         pass
+    try:
+        from . import protect
+        for b in protect.derived(now):
+            d = next((x for x in [db.one("SELECT id, name, type FROM devices WHERE id=?", (b["device_id"],))] if x), None) if b["device_id"] else None
+            out.append({**b, "area": _area(d) if d else "storage"})
+    except Exception:  # noqa: BLE001 – ohne Backup-Anbindung gibt es dazu keine Aufgaben
+        pass
     out.sort(key=lambda t: (t["level"] != "bad", t["title"].lower()))
     return out
 
