@@ -514,4 +514,11 @@ select[multiple] option[hidden]{display:none}
 #legend i.lk.logical{height:2px;background:repeating-linear-gradient(90deg,var(--c) 0 9px,transparent 9px 13px,var(--c) 13px 15px,transparent 15px 19px)}
 #legend i.lk.wan{height:6px;background:var(--c);box-shadow:inset 0 0 0 2px var(--c),inset 0 0 0 9px var(--bg);border-radius:3px}
 
-.ins-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px}.ins-card{border:1px solid var(--border,#303b4b);border-radius:9px;padding:16px;margin-bottom:12px;background:var(--panel,#151f2e)}.ins-card strong{display:block;font-size:28px;margin-top:8px}.ins-card select{max-width:100%}.ins-event{padding:10px 0;border-bottom:1px solid var(--border,#303b4b);overflow-wrap:anywhere}.ins-event span{display:block}.ins-event div{font-size:12px}#ins-impact{margin-top:12px;line-height:1.6}
+.ins-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px}.ins-card{border:1px solid var(--border,#303b4b);border-radius:9px;padding:16px;margin-bottom:12px;background:var(--panel,#151f2e)}.ins-card strong{display:block;font-size:28px;margin-top:8px}.ins-card select{max-width:100%}.ins-event{display:grid;grid-template-columns:9px 44px 1fr;gap:10px;align-items:baseline;padding:8px 0;border-bottom:1px solid var(--border,#303b4b);overflow-wrap:anywhere;line-height:1.5}
+.ins-event .dot{align-self:center}.ins-event .dot.chg{background:var(--link,#79c0ff)}.ins-event time{font-size:12px}.ins-event:last-of-type{border-bottom:0}
+.ins-day{margin:16px 0 2px;font-size:12px;font-weight:600;color:var(--muted);text-transform:none}.ins-seg{flex-wrap:wrap;margin:4px 0 4px}#ins-more{margin-top:10px}
+.ins-pick{display:block;max-width:460px;margin-top:10px}.ins-pick>span{display:block;font-size:12px;color:var(--muted);margin-bottom:4px}.ins-pick select,.ins-pick .combo,.ins-pick .inp{width:100%}
+.ins-off{margin:10px 0 0;display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+#ins-impact{margin-top:14px;line-height:1.6}#ins-impact h4{margin:16px 0 0;font-size:14px}#ins-impact h4+p{margin:2px 0 8px;font-size:12.5px}.ins-sum{font-size:15px;margin:0}
+.ins-devs{display:flex;flex-wrap:wrap;gap:6px}.ins-dev{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border:1px solid var(--border,#303b4b);border-radius:7px;text-decoration:none;color:inherit;min-height:32px}
+.ins-dev:hover{border-color:var(--faint)}.ins-dev .muted{font-size:11.5px}.ins-note{margin:16px 0 0;font-size:12.5px}

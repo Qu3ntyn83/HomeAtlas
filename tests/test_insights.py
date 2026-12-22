@@ -37,6 +37,52 @@ class InsightsTests(unittest.TestCase):
         db.update("devices", a, {"parent_id": b})
         self.assertEqual(self.client.get(f"/api/insights/impact/{a}").json()["contained_device_ids"], [b])
 
+    def _net(self):
+        ids = {}
+        for name, typ, parent in (("net", "internet", None), ("fw", "firewall", None), ("sw1", "switch", None),
+                                  ("sw2", "switch", None), ("host", "server", None), ("vm", "vm", "host"),
+                                  ("nas", "nas", None), ("pc", "pc", None), ("lamp", "other", None), ("lose", "other", None)):
+            ids[name] = db.insert("devices", {"name": name, "type": typ, "parent_id": ids.get(parent)})
+        for a, b, kind in (("net", "fw", "wan"), ("fw", "sw1", "cable"), ("sw1", "sw2", "cable"), ("sw1", "host", "cable"),
+                           ("sw2", "nas", "cable"), ("sw2", "pc", "cable"), ("sw1", "pc", "wlan"), ("host", "lamp", "zigbee"),
+                           ("nas", "vm", "api")):
+            db.insert("links", {"a_id": ids[a], "b_id": ids[b], "kind": kind})
+        return ids
+
+    def _impact(self, i):
+        return self.client.get(f"/api/insights/impact/{i}").json()
+
+    def test_paths_switch(self):
+        n = self._net()
+        r = self._impact(n["sw2"])
+        self.assertEqual(r["mode"], "paths")
+        # NAS hängt nur an sw2, der PC hat zusätzlich WLAN an sw1
+        self.assertEqual(r["possible_network_impact_ids"], [n["nas"]])
+        self.assertEqual(r["still_connected_ids"], sorted([n["sw1"], n["pc"]]))
+        self.assertEqual(r["unassessed"], 1)
+
+    def test_paths_host(self):
+        n = self._net()
+        r = self._impact(n["host"])
+        self.assertEqual(r["contained_device_ids"], [n["vm"]])
+        # die Lampe hängt per Zigbee am Host, die API-Abfrage des NAS ist kein Weg
+        self.assertEqual(r["possible_network_impact_ids"], [n["lamp"]])
+        self.assertEqual(r["still_connected_ids"], [n["sw1"]])
+
+    def test_paths_uplink(self):
+        n = self._net()
+        r = self._impact(n["fw"])
+        self.assertEqual(len(r["possible_network_impact_ids"]), 7)
+        self.assertFalse(r["roots_down"])
+        self.assertTrue(self._impact(n["net"])["roots_down"])
+
+    def test_neighbors_without_root(self):
+        a = db.insert("devices", {"name": "a", "type": "switch"})
+        b = db.insert("devices", {"name": "b", "type": "pc"})
+        db.insert("links", {"a_id": a, "b_id": b, "kind": "cable"})
+        r = self._impact(a)
+        self.assertEqual((r["mode"], r["possible_network_impact_ids"]), ("neighbors", [b]))
+
     def test_missing(self):
         self.assertEqual(self.client.get("/api/insights/impact/999").status_code, 404)
 
