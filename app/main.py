@@ -20,7 +20,7 @@ ICON_CACHE = db.DATA / "icons"
 ICON_SOURCES = ["https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/{}.svg",
                 "https://raw.githubusercontent.com/homarr-labs/dashboard-icons/main/svg/{}.svg"]
 _icon_miss = {}
-VERSION = "0.37.0"
+VERSION = "0.37.1"
 
 
 def _build_id():
@@ -46,8 +46,7 @@ class FreshStatic(StaticFiles):
 
 def _page(name):
     html = (STATIC / name).read_text(encoding="utf-8")
-    for asset in ("/static/style.css", "/static/app.js"):
-        html = html.replace(asset, f"{asset}?v={BUILD}")
+    html = re.sub(r'(/static/(?:style\.css|js/[\w.-]+\.js))(?=")', rf"\1?v={BUILD}", html)
     return Response(html.replace("__VERSION__", f"{VERSION} · Build {BUILD}"), media_type="text/html",
                     headers={"Cache-Control": "no-store"})
 

@@ -1,0 +1,301 @@
+// ------------------------------------------------------------ Panel
+function closePanel() { panel.hidden = true; panelMode = null; sel = null; focusSel(); document.querySelectorAll('.card.sel').forEach(n => n.classList.remove('sel')); }
+function openPanel(html, mode) { panel.innerHTML = html; panel.hidden = false; panelMode = mode; if (mode !== 'device') panel.scrollTop = 0; }
+const closeBtn = '<button class="x" data-act="close" aria-label="Schließen">×</button>';
+function fact(k, v) { return v ? `<dt>${k}</dt><dd>${v}</dd>` : ''; }
+
+// Räume, die irgendwo vorkommen: an Geräten, Racks oder schon mit Etage gespeichert
+const knownRooms = () => [...new Set([...allRooms(), ...(S.rooms || []).map(r => r.name)])].sort((a, b) => a.localeCompare(b));
+const floorSelect = name => `<select data-room="${esc(name)}" class="floorsel inp"${ro() ? ' disabled' : ''}><option value="">${NOFLOOR}</option>` +
+  floorsSorted().map(f => `<option value="${f.id}"${floorKey(name) === f.id ? ' selected' : ''}>${esc(f.name)}</option>`).join('') + '</select>';
+function bindFloorSelects() {
+  panel.querySelectorAll('select.floorsel').forEach(el => el.addEventListener('change', () =>
+    run(async () => { await api('POST', '/api/rooms', {name: el.dataset.room, floor_id: el.value === '' ? null : +el.value}); dropRoomPos([el.dataset.room]); await load(); panelMode === 'room' ? showRoom(el.dataset.room) : showFloors(); }, 'Etage gespeichert')));
+}
+// Patchpanel-Ports: meta.pp = {"7": {label, dev, sw, sw_port, note}} – hinten die Dose/das Ziel, vorne der Switch-Port
+const ppMap = d => ((d && d.meta) || {}).pp || {};
+const ppN = d => Math.min(96, Math.max(1, +((d.meta || {}).ports_n) || 24));
+const ppUsed = e => !!(e && (e.label || e.dev || e.sw || e.note));
+const ppTitle = (n, e) => [`Port ${n}`, e.label, e.dev && dev(e.dev) ? '→ ' + dev(e.dev).name : '', e.sw && dev(e.sw) ? `Switch: ${dev(e.sw).name}${e.sw_port ? ' ' + e.sw_port : ''}` : '', e.note].filter(Boolean).join(' · ');
+function ppRefs(id) {
+  const out = [];
+  for (const p of S.devices) if (p.type === 'patchpanel') for (const [port, e] of Object.entries(ppMap(p)))
+    if (e && (e.dev === id || e.sw === id)) out.push({pp: p, port: +port, e, via: e.dev === id ? 'dev' : 'sw'});
+  return out.sort((a, b) => a.pp.name.localeCompare(b.pp.name) || a.port - b.port);
+}
+function ppSection(d) {
+  const pm = ppMap(d), n = ppN(d), used = Array.from({length: n}, (_, i) => i + 1).filter(k => ppUsed(pm[k]));
+  let h = `<h3>Ports (${used.length}/${n} belegt)</h3><div class="ports pp">` + Array.from({length: n}, (_, i) => {
+    const e = pm[i + 1];
+    return `<div class="${ppUsed(e) ? 'up' : ''}" ${ro() ? '' : `data-act="ppPort" data-id="${d.id}" data-port="${i + 1}" role="button" tabindex="0"`} title="${esc(ppUsed(e) ? ppTitle(i + 1, e) : `Port ${i + 1} · frei`)}">${i + 1}</div>`;
+  }).join('') + '</div>';
+  if (used.length) h += '<div style="margin-top:8px">' + used.map(k => { const e = pm[k], t = e.dev && dev(e.dev), sw = e.sw && dev(e.sw);
+    return `<div class="rowl"><b class="mono" style="min-width:2.2em">${k}</b><span style="flex:1;min-width:0">${esc(e.label || '')}` +
+      (t ? `${e.label ? ' · ' : ''}<a href="#" data-act="show" data-id="${t.id}">${esc(t.name)}</a>` : '') +
+      (sw ? `<br><span class="muted" style="font-size:12px">Switch <a href="#" data-act="show" data-id="${sw.id}">${esc(sw.name)}</a>${e.sw_port ? ' · ' + esc(e.sw_port) : ''}</span>` : '') +
+      (e.note ? `<br><span class="muted" style="font-size:12px">${esc(e.note)}</span>` : '') + '</span>' +
+      (ro() ? '' : `<button class="btn sm" data-act="ppPort" data-id="${d.id}" data-port="${k}" aria-label="Port ${k} bearbeiten">✎</button>`) + '</div>'; }).join('') + '</div>';
+  if (!ro()) h += `<div class="acts"><button class="btn sm" data-act="ppBulk" data-id="${d.id}">Beschriftungen als Liste</button><button class="btn sm" data-act="ppPorts" data-id="${d.id}">Portanzahl ändern</button></div>`;
+  return h;
+}
+function ppSave(d, pm) { return api('PUT', '/api/devices/' + d.id, {meta: {pp: pm}}); }
+function showRoom(name) {
+  if (!name) return closePanel();
+  sel = null; focusSel();
+  const members = S.devices.filter(d => roomEntry(d) && roomOf(d) === name), f = floorOf(name);
+  let h = `<div class="phead"><div><h2>${esc(name)}</h2><span class="muted">Raum${f ? ' · ' + esc(f.name) : ''}</span></div>${closeBtn}</div>`;
+  if (name === NOROOM) h += '<p class="muted">Geräte ohne Raum. Trag bei den Geräten einen Raum ein, damit sie hier verschwinden.</p>';
+  else if ((S.floors || []).length) h += `<h3>Etage</h3><div class="rowl" style="border:0">${floorSelect(name)}<button class="btn sm" data-act="floors">Etagen verwalten</button></div>`;
+  else h += `<p class="muted">Noch keine Etagen angelegt.</p>${ro() ? '' : '<div class="acts"><button class="btn" data-act="floors">Etagen anlegen</button></div>'}`;
+  h += `<h3>Geräte (${members.length})</h3>` + members.map(d => `<div class="rowl"><img src="${icon(d)}" width="18" height="18" alt=""><a href="#" data-act="show" data-id="${d.id}">${esc(d.name)}</a>` +
+    `<span class="muted" style="margin-left:auto">${esc(TYPES[d.type] || d.type)}</span></div>`).join('');
+  openPanel(h, 'room'); bindFloorSelects();
+}
+function showFloors() {
+  const fl = floorsSorted(), rooms = knownRooms();
+  let h = `<div class="phead"><div><h2>Etagen</h2><span class="muted">oberste zuerst · Räume den Etagen zuordnen</span></div>${closeBtn}</div>`;
+  h += fl.map((f, i) => `<div class="rowl"><input class="inp" data-floor="${f.id}" value="${esc(f.name)}" style="flex:1"${ro() ? ' disabled' : ''}>` +
+    `<span class="muted" style="font-size:12px">${(S.rooms || []).filter(r => r.floor_id === f.id).length} Räume</span>` +
+    (ro() ? '' : `<button class="btn sm" data-act="floorRename" data-id="${f.id}" title="Namen übernehmen">✓</button>` +
+      `<button class="btn sm" data-act="floorMove" data-id="${f.id}" data-dir="-1"${i ? '' : ' disabled'} title="nach oben">↑</button>` +
+      `<button class="btn sm" data-act="floorMove" data-id="${f.id}" data-dir="1"${i < fl.length - 1 ? '' : ' disabled'} title="nach unten">↓</button>` +
+      `<button class="btn sm bad" data-act="floorDel" data-id="${f.id}" title="Etage löschen">×</button>`) + '</div>').join('') ||
+    '<p class="muted">Noch keine Etagen. Typisch sind z. B. Dachgeschoss, Obergeschoss, Erdgeschoss, Keller, Garten.</p>';
+  if (!ro()) h += `<div class="rowl" style="border:0"><input class="inp" id="floornew" placeholder="Neue Etage, z. B. Erdgeschoss" style="flex:1"><button class="btn sm pri" data-act="floorAdd">+ Etage</button></div>`;
+  if (fl.length) h += `<h3>Räume (${rooms.length})</h3>` + (rooms.map(r => `<div class="rowl"><a href="#" data-act="showRoom" data-name="${esc(r)}" style="flex:1">${esc(r)}</a>${floorSelect(r)}</div>`).join('') ||
+    '<p class="muted">Noch keine Räume. Räume trägst du bei Geräten oder als Standort eines Racks ein.</p>');
+  openPanel(h, 'floors'); bindFloorSelects();
+  const ni = $('#floornew'); if (ni) ni.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); ACT.floorAdd(); } });
+  panel.querySelectorAll('input[data-floor]').forEach(i => i.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); ACT.floorRename({id: i.dataset.floor}); } }));
+}
+function showDevice(id, keep) {
+  const d = dev(id); if (!d) return closePanel();
+  sel = id;
+  const v = vlan(d.vlan_id), m = d.meta || {}, kids = kidsOf(id), par = d.parent_id && dev(d.parent_id);
+  const links = S.links.filter(l => l.a_id === id || l.b_id === id);
+  const rack = S.racks.find(r => r.id === d.rack_id);
+  const integ = S.integrations.filter(i => i.device_id === id);
+  let h = `<div class="phead"><img src="${icon(d)}" alt=""><div><h2>${esc(d.name)}</h2><span class="muted">${esc(TYPES[d.type] || d.type)}` +
+    `${par ? ' · in <a href="#" data-act="show" data-id="' + par.id + '">' + esc(par.name) + '</a>' : ''}</span></div>${closeBtn}</div>` +
+    `<div class="rowl" style="border:0"><span class="dot ${d.status}"></span>${d.status === 'online' ? 'online' : d.status === 'offline' ? 'offline' : 'Status unbekannt'}` +
+    `<span class="muted">· zuletzt gesehen: ${ago(d.last_seen)}</span></div>` +
+    `<div class="acts">${d.url ? `<a class="btn pri" href="${esc(d.url)}" target="_blank" rel="noopener">Öffnen ↗</a>` : ''}` +
+    `<button class="btn" data-act="editDevice" data-id="${id}">Bearbeiten</button>${d.ip ? `<button class="btn" data-act="ipamShow" data-ip="${esc(d.ip)}">IPAM</button>` : ''}<button class="btn" data-act="newLink" data-id="${id}">Verbinden</button><button class="btn" data-act="newLink" data-id="${id}" data-kind="wlan">WLAN-Verbindung</button><button class="btn" data-act="newLink" data-id="${id}" data-kind="api">API-Verbindung</button>` +
+    `<button class="btn" data-act="addAddr" data-id="${id}">+ Adresse</button><button class="btn" data-act="merge" data-id="${id}">Zusammenführen</button>` +
+    `<button class="btn" data-act="newDevice" data-parent="${id}">+ Kind</button>${d.type === 'group' ? `<button class="btn" data-act="groupAdd" data-id="${id}">Geräte hinzufügen</button>` : ''}` +
+    `<button class="btn bad" data-act="delDevice" data-id="${id}">${d.type === 'group' ? 'Bereich auflösen' : 'Löschen'}</button></div>` +
+    `<dl class="facts">${fact('IP', d.ip && `<span class="mono">${esc(d.ip)}</span>`)}${fact('Hostname', d.hostname && `<span class="mono">${esc(d.hostname)}</span>`)}` +
+    fact('MAC', d.mac && `<span class="mono">${esc(d.mac)}</span>${d.vendor ? ' · ' + esc(d.vendor) : ''}`) +
+    fact('Netzwerk', v && `<span style="color:${esc(v.color)}">${esc(v.vid != null ? vtag(v) + ' · ' + v.name : v.name)}</span>`) +
+    fact('Patchpanel', ppRefs(id).map(r => `<a href="#" data-act="show" data-id="${r.pp.id}">${esc(r.pp.name)}</a> Port ${r.port}${r.e.label ? ' · ' + esc(r.e.label) : ''}${r.via === 'sw' && r.e.dev && dev(r.e.dev) ? ' → ' + esc(dev(r.e.dev).name) : ''}`).join('<br>')) +
+    fact('Raum', roomOf(d) !== NOROOM && esc(roomOf(d)) + (d.room ? '' : ' <span class="faint">(übernommen)</span>') + (floorOf(roomOf(d)) ? ' · ' + esc(floorOf(roomOf(d)).name) : '')) +
+    fact('Modell', esc(d.model)) + fact('System', esc(d.os)) + fact('Beschreibung', esc(d.note)) +
+    fact('Vernetzung', (d.meta || {}).proto && LK[d.meta.proto] && `<span style="color:${LK[d.meta.proto].col}">${esc(LK[d.meta.proto].label)}</span>${d.parent_id && dev(d.parent_id) ? ' über ' + esc(dev(d.parent_id).name) : ''}`) +
+    fact('Rack', rack && `${esc(rack.name)} · HE ${d.rack_u}${d.rack_height > 1 ? '–' + (d.rack_u + d.rack_height - 1) : ''}`) +
+    fact('Rack', !rack && shelfOf(d) && `${esc((S.racks.find(r => r.id === shelfOf(d).rack_id) || {}).name)} · auf ${esc(shelfOf(d).name)} (HE ${shelfOf(d).rack_u})`) +
+    fact('Offene Ports', (d.ports || []).length ? d.ports.map(p => `<span class="pill">${p}</span>`).join(' ') : '') +
+    fact('Quelle', esc({manual: 'manuell', scan: 'Scan', import: 'Import'}[d.source] || d.source)) + '</dl>' + (isNet(d) ? ispSection(d) : '');
+  h += updSection(d);
+  const rp = (d.meta || {}).report;
+  if (rp) h += `<h3>Zustand <span class="muted" style="font-weight:400;text-transform:none;letter-spacing:0">laut Melder, ${ago(rp.received)}</span></h3>` +
+    `<div class="rowl"><span>Updates</span><b style="margin-left:auto" class="lv ${rp.security ? 'bad' : rp.updates ? 'warn' : 'ok'}">${rp.updates == null ? 'unbekannt' : rp.updates ? rp.updates + (rp.security ? ` (${rp.security} Sicherheit)` : '') : 'aktuell'}</b></div>` +
+    (rp.reboot ? '<div class="rowl"><span>Neustart</span><b style="margin-left:auto" class="lv warn">steht aus</b></div>' : '') +
+    (rp.disks || []).map(k => `<div class="rowl"><span class="mono">${esc(k.mount)}</span><span style="margin-left:auto" class="lv ${k.used_pct >= 92 ? 'bad' : k.used_pct >= 85 ? 'warn' : ''}">${k.used_pct} % von ${k.size_gb} GB</span></div>`).join('') +
+    ((rp.failed_units || []).length ? `<div class="rowl"><span>Fehlgeschlagene Dienste</span><span style="margin-left:auto" class="lv bad">${esc(rp.failed_units.join(', '))}</span></div>` : '') +
+    `<div class="rowl"><span class="muted">${esc([rp.os, rp.kernel].filter(Boolean).join(' · '))}</span></div>`;
+  h += `<h3>Notizen</h3>` + ((d.memo || '').trim() ? `<div class="memo">${esc(d.memo.trim())}</div>` : '<span class="muted" style="font-size:13px">keine</span>') +
+    `<div class="acts"><button class="btn sm" data-act="editMemo" data-id="${id}">${(d.memo || '').trim() ? 'Bearbeiten' : 'Notiz schreiben'}</button>` +
+    ((d.memo || '').trim() ? `<button class="btn sm" data-act="memoToggle" data-id="${id}" aria-pressed="${d.memo_show ? 'true' : 'false'}">${d.memo_show ? 'Auf der Karte ausblenden' : 'Auf der Karte einblenden'}</button>` : '') + '</div>';
+  if (addrsOf(d).length) {
+    const sub = t => `<span class="faint" style="flex-basis:100%;font-size:12px;padding-left:17px">${t}</span>`;
+    h += `<h3>Adressen (${addrsOf(d).length + 1})</h3><div class="rowl" style="flex-wrap:wrap"><span class="dot ${m.up0 === true ? 'online' : m.up0 === false ? 'offline' : d.status}"></span>` +
+      `<span class="mono">${esc(d.ip || '–')}</span>${m.primary_label ? `<b>${esc(m.primary_label)}</b>` : ''}<span style="margin-left:auto;display:flex;gap:4px;align-items:center"><span class="pill" style="color:var(--text)">Hauptadresse</span>` +
+      `<button class="btn sm" data-act="editPrimary" data-id="${id}" aria-label="Bezeichnung und Notiz der Hauptadresse bearbeiten">✎</button></span>` +
+      (d.mac ? sub(`<span class="mono">${esc(d.mac)}</span>${d.vendor ? ' · ' + esc(d.vendor) : ''}`) : '') + (m.primary_note ? sub(esc(m.primary_note)) : '') + '</div>' +
+      addrsOf(d).map((a, n) => { const av = vlan(a.vlan_id);
+        return `<div class="rowl" style="flex-wrap:wrap"><span class="dot ${a.up === true ? 'online' : a.up === false ? 'offline' : ''}"></span><span class="mono">${esc(a.ip || '–')}</span>` +
+          `${a.label ? `<b>${esc(a.label)}</b>` : ''}${av ? `<span style="color:${esc(av.color)};font-size:12px">${esc(av.vid != null ? vtag(av) : av.name)}</span>` : ''}` +
+          `<span style="margin-left:auto;display:flex;gap:4px"><button class="btn sm" data-act="addrPrimary" data-id="${id}" data-idx="${n}" title="Zur Hauptadresse machen">Als Hauptadresse</button>` +
+          `<button class="btn sm" data-act="editAddr" data-id="${id}" data-idx="${n}" aria-label="Adresse bearbeiten">✎</button>` +
+          `<button class="btn sm" data-act="delAddr" data-id="${id}" data-idx="${n}" aria-label="Adresse entfernen">✕</button></span>` +
+          (a.mac ? sub(`<span class="mono">${esc(a.mac)}</span>${a.vendor ? ' · ' + esc(a.vendor) : ''}`) : '') + (a.note ? sub(esc(a.note)) : '') + '</div>'; }).join('');
+  }
+  if (d.type === 'shelf') h += `<h3>Auf diesem Boden (${onShelf(id).length})</h3>` + (onShelf(id).map(x => `<div class="rowl"><img src="${icon(x)}" width="18" height="18" alt=""><a href="#" data-act="show" data-id="${x.id}">${esc(x.name)}</a>` +
+    `<button class="btn sm" style="margin-left:auto" data-act="shelfRemove" data-id="${x.id}" aria-label="Vom Boden nehmen">✕</button></div>`).join('') || '<span class="muted">leer</span>') +
+    `<div class="acts"><button class="btn sm pri" data-act="shelfAdd" data-id="${id}">Gerät daraufstellen</button></div>`;
+  if (d.type === 'patchpanel') h += ppSection(d);
+  if (ssidsOf(id).length) h += `<h3>WLANs (${ssidsOf(id).length})</h3>` + ssidsOf(id).map(w => { const wv = vlan(w.vlan_id);
+    return `<div class="rowl"><b class="mono">${esc(w.ssid)}</b>${wv ? `<span style="color:${esc(wv.color)};font-size:12px">${esc(wv.vid != null ? vtag(wv) + ' · ' + wv.name : wv.name)}</span>` : ''}` +
+      `<span class="muted" style="margin-left:auto;font-size:12px">${esc([w.band, w.security].filter(Boolean).join(' · '))}</span><button class="btn sm" data-act="editWlan" data-id="${w.id}">✎</button></div>`; }).join('');
+  if ((m.hw || []).length + (m.hw_bmc || []).length) h += '<h3>Hardware</h3>' + [...(m.hw || []), ...(m.hw_bmc || [])].map(t => `<div class="tile"><img src="${iconUrl(t.icon || 'glyph-cpu')}" alt=""><div>` +
+    `<span class="lab">${esc(t.label)}</span><br><b>${esc(t.value)}</b><small>${esc(t.sub)}</small></div></div>`).join('');
+  if ((m.pools || []).length) h += '<h3>Storage</h3>' + m.pools.map(p => `<div class="box" style="margin-bottom:6px"><b>${esc(p.name)}</b> <span class="muted">${esc(p.layout)}</span>` +
+    `<div class="bar2"><i style="width:${+p.pct || 0}%"></i></div><small class="muted">${esc(p.used)}</small></div>`).join('');
+  if ((m.ifaces || []).length) {
+    const vbyvid = x => S.vlans.find(vv => String(vv.vid) === String(x));
+    h += `<h3>Ports (${m.ifaces.filter(i => i.up).length}/${m.ifaces.length} aktiv)</h3><div class="ports">` +
+      m.ifaces.map((i, n) => { const pv = vbyvid(i.pvid); return `<div class="${i.up ? 'up' : ''}${i.neighbor ? ' nb' : ''}" style="${pv ? 'border-color:' + esc(pv.color) : ''}" ` +
+        `title="${esc(i.name)}${i.alias ? ' · ' + esc(i.alias) : ''}${i.pvid ? ' · PVID ' + esc(i.pvid) : ''}${i.up ? ' · ' + esc(i.speed) : ''}${i.neighbor ? ' → ' + esc(i.neighbor) : ''}">${n + 1}</div>`; }).join('') + '</div>';
+    const nb = m.ifaces.filter(i => i.neighbor && i.neighbor !== 'free');
+    if (nb.length) h += '<div style="margin-top:8px">' + nb.map(i => `<div class="rowl"><span class="mono">${esc(i.name)}</span><span class="muted">→</span>${esc(i.neighbor)}` +
+      `<span class="pill" style="margin-left:auto">${esc(i.speed)}</span></div>`).join('') + '</div>';
+  }
+  const sug = (m.suggestions || []);
+  if (sug.length) h += '<h3>Schnittstellen-Vorschläge</h3>' + sug.map((s, n) => {
+    const have = integ.some(i => i.kind === s.connector);
+    return `<div class="sug"><b>${esc(s.title)}</b><small>${esc(s.reason)} · liest: ${esc(s.reads)}</small>` +
+      (s.connector ? (have ? '<span class="pill" style="color:var(--ok)">eingerichtet</span>' :
+        `<button class="btn sm pri" data-act="newInteg" data-kind="${esc(s.connector)}" data-dev="${id}" data-sug="${n}">Einrichten</button>`) :
+        '<span class="pill">Hinweis · noch kein Connector</span>') + '</div>';
+  }).join('');
+  { const cs = S.checks.filter(c => c.device_id === id);
+    if (cs.length || (d.ip || d.url)) h += `<h3>Überwachung${cs.length ? ` (${cs.filter(c => c.status === 'up').length}/${cs.length} in Ordnung)` : ''}</h3>` +
+      cs.map(c => `<div class="rowl" style="flex-wrap:wrap"><span class="dot ${c.enabled && !isNever(c) ? MONDOT[c.status] : ''}"></span><b>${esc(c.name)}</b>` +
+        `<span class="muted" style="font-size:12px">${!c.enabled ? 'pausiert' : isNever(c) ? 'noch nie erreichbar' : c.status === 'down' ? 'ausgefallen seit ' + ago(c.since) : c.status === 'up' ? (c.last_ms != null ? Math.round(c.last_ms) + ' ms' : 'ok') : 'noch kein Ergebnis'}</span>` +
+        `<button class="btn sm" style="margin-left:auto" data-act="editCheck" data-id="${c.id}" aria-label="Check bearbeiten">✎</button>` +
+        (c.status === 'down' && c.last_error ? `<span class="faint" style="flex-basis:100%;font-size:12px;padding-left:17px">${esc(c.last_error)}</span>` : '') + '</div>').join('') +
+      `<div class="acts"><button class="btn sm" data-act="newCheck" data-dev="${id}">+ Check</button></div>`; }
+  if (integ.length) h += '<h3>Anbindungen</h3>' + integ.map(i => `<div class="rowl"><b>${esc(S.kinds[i.kind].label)}</b><span class="muted">${esc(i.last_status || 'noch nicht synchronisiert')}</span>` +
+    `<button class="btn sm" style="margin-left:auto" data-act="sync" data-id="${i.id}">Sync</button></div>`).join('');
+  const svcs = (S.services || []).filter(x => x.device_id === id);
+  if (svcs.length) h += '<h3>Dienste</h3>' + svcs.map(x => `<div class="rowl"><img src="${svcIcon(x)}" width="18" height="18" alt="">${x.url ? `<a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.name)}</a>` : esc(x.name)}<span class="mono muted" style="margin-left:auto;font-size:12px">${esc(x.host || '')}</span></div>`).join('');
+  if (links.length) h += '<h3>Verbindungen</h3>' + links.map(l => {
+    const o = dev(l.a_id === id ? l.b_id : l.a_id), mp = l.a_id === id ? l.a_port : l.b_port, op = l.a_id === id ? l.b_port : l.a_port;
+    return `<div class="rowl">${mp ? `<span class="mono">${esc(mp)}</span><span class="muted">→</span>` : ''}<a href="#" data-act="show" data-id="${o ? o.id : 0}">${esc(o ? o.name : '?')}</a>` +
+      `${op ? `<span class="mono muted">${esc(op)}</span>` : ''}<span class="pill" style="margin-left:auto${LK[l.kind] && LK[l.kind].col ? ';color:' + LK[l.kind].col : ''}">${lkOf(l).style === 'arrow' ? lkName(l, id) + (l.note ? ' · ' + esc(l.note) : '') : l.kind === 'wlan' ? 'WLAN' + (wlan(l.wlan_id) ? ' · ' + esc(wlan(l.wlan_id).ssid) : '') : l.kind === 'logical' ? 'logisch' : LK[l.kind] && l.kind !== 'cable' ? esc(lkName(l, id)) + (l.note ? ' · ' + esc(l.note) : '') : esc(l.speed) + (l.trunk ? ' · Trunk' : '')}</span>` +
+      `<button class="btn sm" data-act="editLink" data-id="${l.id}">✎</button></div>`;
+  }).join('');
+  if (kids.length) h += `<h3>Enthält (${kids.length})</h3>` + kids.map(k => `<div class="rowl"><span class="dot ${k.status}"></span><a href="#" data-act="show" data-id="${k.id}">${esc(k.name)}</a>` +
+    `<span class="muted mono" style="margin-left:auto">${esc(k.ip || '')}</span></div>`).join('');
+  const st = keep ? panel.scrollTop : 0;
+  openPanel(h, 'device'); panel.scrollTop = st;
+  document.querySelectorAll('.card').forEach(n => n.classList.toggle('sel', +n.dataset.id === id));
+  focusSel();
+}
+
+// generisches Formular: fields = [[key,label,type,options]]
+function formHtml(title, fields, val, extra = '') {
+  const inp = ([k, label, type, opts]) => {
+    const v = val[k] ?? '';
+    if (type === 'select') return `<label>${label}<select name="${k}">${opts.map(([ov, ol]) => `<option value="${esc(ov)}"${String(ov) === String(v) ? ' selected' : ''}>${esc(ol)}</option>`).join('')}</select></label>`;
+    if (type === 'multi') return `<label>${label}<select name="${k}" multiple size="${Math.min(6, Math.max(3, opts.length))}">${opts.map(([ov, ol]) => `<option value="${esc(ov)}"${(v || []).map(String).includes(String(ov)) ? ' selected' : ''}>${esc(ol)}</option>`).join('')}</select></label>`;
+    if (type === 'check') return `<label class="chk"><input type="checkbox" name="${k}"${+v ? ' checked' : ''}>${label}</label>`;
+    if (type === 'area') return `<label>${label}<textarea name="${k}" rows="2">${esc(v)}</textarea></label>`;
+    return `<label>${label}<input name="${k}" type="${type || 'text'}" value="${esc(v)}"${opts ? ` placeholder="${esc(opts)}"` : ''} autocomplete="off"></label>`;
+  };
+  return `<div class="phead"><h2>${title}</h2>${closeBtn}</div><form class="f">${fields.map(f => Array.isArray(f[0]) ? `<div class="two">${f.map(inp).join('')}</div>` : inp(f)).join('')}` +
+    `<div class="acts"><button class="btn pri" type="submit">Speichern</button><button class="btn" type="button" data-act="cancel">Abbrechen</button>${extra}</div></form>`;
+}
+const BUILTIN_ICONS = ['type-server', 'type-hypervisor', 'type-switch', 'type-router', 'type-firewall', 'type-nas', 'type-ap', 'type-workstation', 'type-client',
+  'type-iot', 'type-light', 'type-plug', 'type-sensor', 'type-thermostat', 'type-blind', 'type-lock', 'type-vacuum', 'type-camera', 'type-speaker', 'type-tv', 'type-group', 'type-printer', 'type-vm', 'type-container', 'type-app', 'type-service', 'type-internet', 'type-patchpanel', 'type-shelf', 'type-other',
+  'glyph-cpu', 'glyph-ram', 'glyph-ssd', 'glyph-hdd', 'glyph-nic', 'glyph-gpu', 'glyph-shield', 'glyph-antenna'];
+function iconHelp(inp) {
+  // Hilfe unter dem Icon-Feld: Vorschau, Link zur Icon-Übersicht, eingebaute Symbole zum Antippen
+  const box = document.createElement('div');
+  box.className = 'iconhelp';
+  box.innerHTML = `<div class="ihrow"><img alt="" width="30" height="30"><span>Name aus der <a href="https://dashboardicons.com" target="_blank" rel="noopener">Icon-Übersicht (dashboardicons.com) ↗</a> eintragen (klein, mit Bindestrichen), ` +
+    `z. B. <span class="mono">proxmox</span>, <span class="mono">home-assistant</span>, <span class="mono">synology</span>. Leer = Symbol nach Gerätetyp.</span></div>` +
+    ((S.icons || []).length ? `<details open><summary>Eigene Icons</summary><div class="ihgrid">${S.icons.map(i => `<button type="button" data-icon="${esc(i.name)}" title="${esc(i.name)}" aria-label="${esc(i.label)}"><img src="${iconUrl(i.name)}" alt="" width="22" height="22"></button>`).join('')}</div></details>` : '') +
+    `<div class="ihup"><button type="button" class="btn sm" data-up>Eigenes Icon hochladen</button><input type="file" accept=".svg,.png,.webp,.jpg,.jpeg,image/svg+xml,image/png,image/webp,image/jpeg" hidden></div>` +
+    `<details><summary>Eingebaute Symbole</summary><div class="ihgrid">${BUILTIN_ICONS.map(n => `<button type="button" data-icon="${n}" title="${n}" aria-label="${n}"><img src="/api/icon/${n}" alt="" width="22" height="22"></button>`).join('')}</div></details>`;
+  inp.closest('label').after(box);
+  const img = $('img', box);
+  const prev = () => { const v = inp.value.trim().toLowerCase(); img.style.visibility = v ? 'visible' : 'hidden'; if (v) img.src = iconUrl(v); };
+  let t; inp.addEventListener('input', () => { clearTimeout(t); t = setTimeout(prev, 400); });
+  box.addEventListener('click', e => {
+    const b = e.target.closest('[data-icon]'); if (b) { inp.value = b.dataset.icon; prev(); return; }
+    if (e.target.closest('[data-up]')) $('input[type=file]', box).click();
+  });
+  $('input[type=file]', box).addEventListener('change', async e => {
+    const f = e.target.files[0]; if (!f) return;
+    try { const r = await uploadIcon(f); await load(true); inp.value = r.name; prev(); toast(`Icon „${r.name}“ hochgeladen und gesetzt`); }
+    catch (er) { toast(er.message, true); }
+    e.target.value = '';
+  });
+  inp.setAttribute('autocapitalize', 'none'); inp.setAttribute('spellcheck', 'false');
+  prev();
+}
+function openForm(title, fields, val, onSave, extra, keepSel) {
+  if (ro()) return;
+  navBack = false; ipamBack = null;
+  if (!keepSel) sel = null;
+  openPanel(formHtml(title, fields, val, extra), 'form');
+  if ($('[name=memo]', panel)) $('[name=memo]', panel).rows = 6;
+  panel.querySelectorAll('form select').forEach(comboize);
+  if ($('[name=icon]', panel)) iconHelp($('[name=icon]', panel));
+  if ($('[name=room]', panel)) {   // vorhandene Räume als Vorschlagsliste
+    $('[name=room]', panel).setAttribute('list', 'roomlist');
+    $('form', panel).insertAdjacentHTML('beforeend', `<datalist id="roomlist">${allRooms().map(r => `<option value="${esc(r)}">`).join('')}</datalist>`);
+  }
+  $('form', panel).addEventListener('submit', e => {
+    e.preventDefault();
+    const data = {};
+    for (const el of e.target.elements) if (el.name) data[el.name] = el.multiple ? [...el.selectedOptions].map(o => (o.value !== '' && !isNaN(+o.value) ? +o.value : o.value)) : el.type === 'checkbox' ? (el.checked ? 1 : 0) : el.value.trim();
+    run(async () => { await onSave(data); if (sel) panelMode = 'device'; else closePanel(); }, 'Gespeichert');
+  });
+}
+const vlanOpts = () => [['', '– keins –'], ...S.vlans.map(v => [v.id, v.vid != null ? `${vtag(v)} · ${v.name}` : v.name])];
+const devOpts = (skip) => [['', '– keins –'], ...S.devices.filter(d => d.id !== skip && !['app', 'service'].includes(d.type) && !PASSIVE.has(d.type)).map(d => [d.id, d.name])];
+function deviceForm(d) {
+  const isNew = !d.id;
+  openForm(isNew ? 'Neues Gerät' : esc(d.name), [
+    ['name', 'Name'], [['type', 'Typ', 'select', typeOpts(d.type)], ['vlan_id', 'Netzwerk', 'select', vlanOpts()]],
+    [['ip', 'IP-Adresse'], ['mac', 'MAC-Adresse']], [['hostname', 'Hostname'], ['url', 'Web-URL']],
+    [['model', 'Modell'], ['os', 'System']], ['room', 'Raum', 'text', 'z. B. Wohnzimmer, Keller'], ['icon', 'Icon'],
+    [['parent_id', 'Läuft auf / gehört zu', 'select', devOpts(d.id)], ['proto', 'Vernetzung (Smarthome)', 'select', [['', '– keine Angabe –'], ...Object.entries(LK).filter(([, v]) => v.home).map(([k, v]) => [k, v.label])]]],
+    ['note', 'Kurzbeschreibung (eine Zeile auf der Karte)'],
+    ['memo', 'Notizen', 'area'], ['memo_show', 'Notizen auf der Karte anzeigen', 'check'],
+    [['rack_id', 'Rack', 'select', [['', '– keins –'], ...S.racks.map(r => [r.id, r.name])]], ['rack_u', 'unterste HE', 'number']],
+    ['rack_height', 'Höhe in HE', 'number'],
+  ], {...d, proto: (d.meta || {}).proto || ''}, async data => {
+    if (!data.name) throw new Error('Name fehlt');
+    if (data.rack_id && !data.rack_u) data.rack_u = 1;
+    data.meta = {proto: data.proto || null}; delete data.proto;
+    if (isNew) { const r = await api('POST', '/api/devices', data); sel = r.id; } else { await api('PUT', '/api/devices/' + d.id, data); sel = d.id; }
+  }, '', true);
+}
+function linkForm(l) {
+  const isNew = !l.id;
+  openForm(isNew ? 'Neue Verbindung' : 'Verbindung', [
+    [['a_id', 'Von (bei API: fragt ab)', 'select', devOpts().slice(1)], ['a_port', 'Port']], [['b_id', 'Nach (bei API: wird abgefragt)', 'select', devOpts().slice(1)], ['b_port', 'Port']],
+    [['speed', 'Geschwindigkeit', 'select', Object.keys(SPEED_W).map(s => [s, s])], ['kind', 'Art', 'select', KINDS]],
+    ['wlan_id', 'WLAN / SSID (nur bei Art „WLAN“)', 'select', [['', '– keins –'], ...S.wlans.map(w => [w.id, w.ssid])]],
+    ['vlan_id', 'Access-VLAN', 'select', vlanOpts()], ['trunk', 'Trunk (mehrere getaggte VLANs)', 'check'], ['note', 'Notiz'],
+  ], {kind: 'cable', ...l}, async data => {
+    const k = lkOf(data);
+    if (k.style !== 'line') { data.trunk = 0; if (data.kind !== 'logical') data.vlan_id = null; }
+    if (data.kind !== 'wlan') data.wlan_id = null;
+    if (isNew) await api('POST', '/api/links', data); else await api('PUT', '/api/links/' + l.id, data);
+  }, isNew ? '' : `<button class="btn bad" type="button" data-act="delLink" data-id="${l.id}">Löschen</button>`, true);
+  const f = $('form', panel), lab = n => { const x = $(`[name=${n}]`, f); return x && x.closest('label'); };
+  const NOTE = {api: 'Protokoll, z. B. REST :8006, SNMP', mqtt: 'Topic oder Broker, z. B. zigbee2mqtt/#', zigbee: 'z. B. Kanal 15, Router/Endgerät', zwave: 'z. B. Node-ID',
+    thread: 'z. B. Border Router, Netzwerkname', wan: 'z. B. Modem/ONT, Leitungs-ID, PPPoE', matter: 'z. B. Fabric, über Thread/WLAN', ble: 'z. B. Proxy, Reichweite', ir: 'z. B. Fernbedienungscode', usb: 'z. B. /dev/ttyUSB0', bus: 'z. B. Adresse, Baudrate'};
+  const sync = () => {
+    const kind = $('[name=kind]', f).value, k = LK[kind] || LK.cable, wire = k.style === 'line';
+    for (const n of ['speed', 'trunk']) { const x = lab(n); if (x) x.hidden = !wire; }
+    if (lab('vlan_id')) lab('vlan_id').hidden = !wire && kind !== 'logical';
+    if (lab('wlan_id')) lab('wlan_id').hidden = kind !== 'wlan';
+    for (const n of ['a_port', 'b_port']) { const x = lab(n); if (x) x.hidden = !(wire || k.style === 'bus' || kind === 'api'); }
+    const a = lab('a_id'), b = lab('b_id');
+    if (a) a.firstChild.textContent = k.style === 'arrow' ? (kind === 'mqtt' ? 'Von (sendet/abonniert)' : 'Von (fragt ab)') : k.home && k.style === 'radio' ? 'Von (Gerät)' : 'Von';
+    if (b) b.firstChild.textContent = k.style === 'arrow' ? (kind === 'mqtt' ? 'Nach (Broker)' : 'Nach (wird abgefragt)') : k.home && k.style === 'radio' ? 'Nach (Bridge, Hub, Koordinator)' : 'Nach';
+    const nt = $('[name=note]', f); if (nt) nt.placeholder = NOTE[kind] || '';
+  };
+  $('[name=kind]', f).addEventListener('change', sync); sync();
+}
+function showLink(id) { const l = S.links.find(x => x.id === id); if (l) linkForm(l); }
+function showBundle(ids) {
+  const ls = ids.map(i => S.links.find(x => x.id === i)).filter(Boolean); if (!ls.length) return;
+  const nm = id => { const c = cards.get(id); return c ? c.room || (c.d && c.d.name) || '' : ''; }, A = topOf(ls[0].a_id), B = topOf(ls[0].b_id);
+  const side = (l, top) => topOf(l.a_id) === top ? [l.a_id, l.a_port] : [l.b_id, l.b_port], ta = topOf(ls[0].a_id), tb = topOf(ls[0].b_id);
+  const rows = ls.map(l => { const [x, xp] = side(l, ta), [y, yp] = topOf(l.a_id) === ta ? [l.b_id, l.b_port] : [l.a_id, l.a_port]; return {l, x: dev(x), xp, y: dev(y), yp}; })
+    .sort((p, q) => (p.x ? p.x.name : '').localeCompare(q.x ? q.x.name : '', 'de'));
+  const cell = (d, port) => `<a href="#" data-act="show" data-id="${d ? d.id : 0}">${esc(d ? d.name : '?')}</a>${port ? ` <span class="mono muted">${esc(port)}</span>` : ''}`;
+  sel = null;
+  openPanel(`${closeBtn}<h2>${ls.length} Verbindungen</h2><p class="muted">${esc(bundleKind(ls[0]))} zwischen ${esc(nm(A))} und ${esc(nm(B))}. In der Karte sind sie zu einer Linie zusammengefasst.</p>` +
+    rows.map(r => `<div class="rowl"><span class="dot ${r.x ? r.x.status : ''}"></span>${cell(r.x, r.xp)}<span class="muted">↔</span>${cell(r.y, r.yp)}` +
+      (ro() ? '' : `<button class="btn sm" style="margin-left:auto" data-act="editLink" data-id="${r.l.id}" aria-label="Verbindung bearbeiten">✎</button>`) + '</div>').join('') +
+    '<div class="acts"><button class="btn" data-act="bundle">Alle einzeln zeichnen</button></div>', 'bundle');
+  focusSel();
+}
+
