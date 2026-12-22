@@ -13,14 +13,14 @@ from fastapi import Body, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from . import auth, backup, connectors, db, importer, ipam, monitor, notify, scanner, types, updates, insights, audit, vault
+from . import auth, backup, connectors, db, importer, ipam, monitor, notify, scanner, types, updates, insights, audit, vault, services
 
 STATIC = Path(__file__).parent / "static"
 ICON_CACHE = db.DATA / "icons"
 ICON_SOURCES = ["https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/{}.svg",
                 "https://raw.githubusercontent.com/homarr-labs/dashboard-icons/main/svg/{}.svg"]
 _icon_miss = {}
-VERSION = "0.31.0"
+VERSION = "0.32.0"
 
 
 def _build_id():
@@ -68,6 +68,7 @@ app.include_router(notify.router)
 app.include_router(updates.router)
 app.include_router(insights.router)
 app.include_router(audit.router)
+app.include_router(services.router)
 
 
 def _scheduler():
@@ -75,6 +76,7 @@ def _scheduler():
         time.sleep(30)
         try:
             connectors.due_syncs()
+            services.cert_alerts()
             scanner.due_scans()
         except Exception as e:  # noqa: BLE001
             print("scheduler:", e, flush=True)
@@ -132,6 +134,7 @@ def _state(request):
         "floors": db.q("SELECT * FROM floors ORDER BY sort, id"),
         "rooms": db.q("SELECT * FROM rooms ORDER BY name COLLATE NOCASE"),
         "checks": monitor.light(),
+        "services": services.light(),
         "discoveries": db.q("SELECT * FROM discoveries ORDER BY state='ignored', last_seen DESC"),
         "integrations": [_mask(i) for i in db.q("SELECT * FROM integrations ORDER BY id")],
         "scans": db.q("SELECT * FROM scans ORDER BY id DESC LIMIT 15"),
@@ -512,6 +515,7 @@ def export():
     data["checks"] = db.q("SELECT id, " + ", ".join(monitor.FIELDS) + ", source FROM checks")
     data["types"] = db.q("SELECT * FROM types")
     data["notifiers"] = db.q("SELECT * FROM notifiers")
+    data["services"] = db.q("SELECT * FROM services")
     data["icons"] = {f.name: base64.b64encode(f.read_bytes()).decode() for f in sorted(types.UPLOADS.glob("*")) if f.is_file()} if types.UPLOADS.exists() else {}
     return JSONResponse(data, headers={"Content-Disposition": 'attachment; filename="homeatlas-export.json"'})
 
@@ -539,6 +543,13 @@ def restore(data: dict = Body(...)):
             for row in data["notifiers"]:
                 cols = [k for k in row if k in ncols]
                 c.execute(f"INSERT INTO notifiers({','.join(cols)}) VALUES({','.join('?' * len(cols))})", [row[k] for k in cols])
+        if "services" in data:                               # Dienste (ab 0.32)
+            c.execute("DELETE FROM services")
+            c.execute("DELETE FROM names")
+            scols = [r[1] for r in c.execute("PRAGMA table_info(services)")]
+            for row in data["services"]:
+                cols = [k for k in row if k in scols]
+                c.execute(f"INSERT INTO services({','.join(cols)}) VALUES({','.join('?' * len(cols))})", [db._enc(row[k]) for k in cols])
         if "types" in data:                                  # ältere Exporte kennen keine eigenen Typen
             c.execute("DELETE FROM types")
             for row in data["types"]:

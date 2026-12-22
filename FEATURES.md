@@ -197,3 +197,10 @@ Daten aus der OPNsense (beim Abgleich der Anbindung), abgeglichen mit der Dokume
 - Anbindungen für TrueNAS, Checkmk, FRITZ!Box (TR-064), Windows
 - Update-Stände für QNAP und Docker-Images (neuere Images in der Registry)
 - Verschlüsselte Ablage der Zugangsdaten von Anbindungen
+
+## Dienste und Namen
+
+- Seite **Dienste** als Kacheln (Startseiten-Ersatz) oder Tabelle: Name, Adresse, Gerät, erreichbar über intern / öffentlich / Proxy, Zertifikatsablauf
+- Quellen, alle nur lesend: Pi-hole v6 (lokale DNS-Einträge, CNAMEs), OPNsense-Overrides, Caddy-Routen, Cloudflare-DNS
+- Dienste entstehen aus Caddy-Routen; der Upstream wird dem Gerät zugeordnet, bei Docker dem Container mit dem veröffentlichten Port
+- Prüfung der Kette vom Namen bis zum Dienst, Liste „Auffällig“, Meldung vor Ablauf eines Zertifikats
