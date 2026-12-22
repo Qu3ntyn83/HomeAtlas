@@ -1,6 +1,11 @@
+// HomeAtlas – Seitenpanel: Gerät, Verbindung, Formulare.
+import {ACT, hook, ui} from './zustand.js';
+import {$, KINDS, LK, MONDOT, NOFLOOR, NOROOM, PASSIVE, S, SPEED_W, TYPES, addrsOf, ago, allRooms, api, dev, dropRoomPos, esc, floorKey, floorOf, floorsSorted, icon, iconUrl, isNet, isNever, kidsOf, lkName, lkOf, load, onShelf, panel, ro, roomEntry, roomOf, run, shelfOf, ssidsOf, svcIcon, toast, topOf, typeOpts, vlan, vtag, wlan} from './kern.js';
+import {comboize} from './auswahl.js';
+import {bundleKind, focusSel, updSection} from './topologie.js';
 // ------------------------------------------------------------ Panel
-function closePanel() { panel.hidden = true; panelMode = null; sel = null; focusSel(); document.querySelectorAll('.card.sel').forEach(n => n.classList.remove('sel')); }
-function openPanel(html, mode) { panel.innerHTML = html; panel.hidden = false; panelMode = mode; if (mode !== 'device') panel.scrollTop = 0; }
+function closePanel() { panel.hidden = true; ui.panelMode = null; ui.sel = null; focusSel(); document.querySelectorAll('.card.sel').forEach(n => n.classList.remove('sel')); }
+function openPanel(html, mode) { panel.innerHTML = html; panel.hidden = false; ui.panelMode = mode; if (mode !== 'device') panel.scrollTop = 0; }
 const closeBtn = '<button class="x" data-act="close" aria-label="Schließen">×</button>';
 function fact(k, v) { return v ? `<dt>${k}</dt><dd>${v}</dd>` : ''; }
 
@@ -10,7 +15,7 @@ const floorSelect = name => `<select data-room="${esc(name)}" class="floorsel in
   floorsSorted().map(f => `<option value="${f.id}"${floorKey(name) === f.id ? ' selected' : ''}>${esc(f.name)}</option>`).join('') + '</select>';
 function bindFloorSelects() {
   panel.querySelectorAll('select.floorsel').forEach(el => el.addEventListener('change', () =>
-    run(async () => { await api('POST', '/api/rooms', {name: el.dataset.room, floor_id: el.value === '' ? null : +el.value}); dropRoomPos([el.dataset.room]); await load(); panelMode === 'room' ? showRoom(el.dataset.room) : showFloors(); }, 'Etage gespeichert')));
+    run(async () => { await api('POST', '/api/rooms', {name: el.dataset.room, floor_id: el.value === '' ? null : +el.value}); dropRoomPos([el.dataset.room]); await load(); ui.panelMode === 'room' ? showRoom(el.dataset.room) : showFloors(); }, 'Etage gespeichert')));
 }
 // Patchpanel-Ports: meta.pp = {"7": {label, dev, sw, sw_port, note}} – hinten die Dose/das Ziel, vorne der Switch-Port
 const ppMap = d => ((d && d.meta) || {}).pp || {};
@@ -41,7 +46,7 @@ function ppSection(d) {
 function ppSave(d, pm) { return api('PUT', '/api/devices/' + d.id, {meta: {pp: pm}}); }
 function showRoom(name) {
   if (!name) return closePanel();
-  sel = null; focusSel();
+  ui.sel = null; focusSel();
   const members = S.devices.filter(d => roomEntry(d) && roomOf(d) === name), f = floorOf(name);
   let h = `<div class="phead"><div><h2>${esc(name)}</h2><span class="muted">Raum${f ? ' · ' + esc(f.name) : ''}</span></div>${closeBtn}</div>`;
   if (name === NOROOM) h += '<p class="muted">Geräte ohne Raum. Trag bei den Geräten einen Raum ein, damit sie hier verschwinden.</p>';
@@ -70,7 +75,7 @@ function showFloors() {
 }
 function showDevice(id, keep) {
   const d = dev(id); if (!d) return closePanel();
-  sel = id;
+  ui.sel = id;
   const v = vlan(d.vlan_id), m = d.meta || {}, kids = kidsOf(id), par = d.parent_id && dev(d.parent_id);
   const links = S.links.filter(l => l.a_id === id || l.b_id === id);
   const rack = S.racks.find(r => r.id === d.rack_id);
@@ -94,7 +99,7 @@ function showDevice(id, keep) {
     fact('Rack', rack && `${esc(rack.name)} · HE ${d.rack_u}${d.rack_height > 1 ? '–' + (d.rack_u + d.rack_height - 1) : ''}`) +
     fact('Rack', !rack && shelfOf(d) && `${esc((S.racks.find(r => r.id === shelfOf(d).rack_id) || {}).name)} · auf ${esc(shelfOf(d).name)} (HE ${shelfOf(d).rack_u})`) +
     fact('Offene Ports', (d.ports || []).length ? d.ports.map(p => `<span class="pill">${p}</span>`).join(' ') : '') +
-    fact('Quelle', esc({manual: 'manuell', scan: 'Scan', import: 'Import'}[d.source] || d.source)) + '</dl>' + (isNet(d) ? ispSection(d) : '');
+    fact('Quelle', esc({manual: 'manuell', scan: 'Scan', import: 'Import'}[d.source] || d.source)) + '</dl>' + (isNet(d) ? hook.ispSection(d) : '');
   h += updSection(d);
   const ci = d.integration_id && (S.integrations || []).find(x => x.id === d.integration_id);
   if (!ro() && ci && ci.enabled && /^(1|true|on|yes)$/i.test(String((ci.config || {}).control || '')) && ((ci.kind === 'docker' && /^ctr\//.test(d.ext_id || '')) || (ci.kind === 'proxmox' && /^guest\//.test(d.ext_id || ''))))
@@ -211,7 +216,7 @@ function iconHelp(inp) {
   });
   $('input[type=file]', box).addEventListener('change', async e => {
     const f = e.target.files[0]; if (!f) return;
-    try { const r = await uploadIcon(f); await load(true); inp.value = r.name; prev(); toast(`Icon „${r.name}“ hochgeladen und gesetzt`); }
+    try { const r = await hook.uploadIcon(f); await load(true); inp.value = r.name; prev(); toast(`Icon „${r.name}“ hochgeladen und gesetzt`); }
     catch (er) { toast(er.message, true); }
     e.target.value = '';
   });
@@ -220,8 +225,8 @@ function iconHelp(inp) {
 }
 function openForm(title, fields, val, onSave, extra, keepSel) {
   if (ro()) return;
-  navBack = false; ipamBack = null;
-  if (!keepSel) sel = null;
+  ui.navBack = false; ui.ipamBack = null;
+  if (!keepSel) ui.sel = null;
   openPanel(formHtml(title, fields, val, extra), 'form');
   if ($('[name=memo]', panel)) $('[name=memo]', panel).rows = 6;
   panel.querySelectorAll('form select').forEach(comboize);
@@ -234,7 +239,7 @@ function openForm(title, fields, val, onSave, extra, keepSel) {
     e.preventDefault();
     const data = {};
     for (const el of e.target.elements) if (el.name) data[el.name] = el.multiple ? [...el.selectedOptions].map(o => (o.value !== '' && !isNaN(+o.value) ? +o.value : o.value)) : el.type === 'checkbox' ? (el.checked ? 1 : 0) : el.value.trim();
-    run(async () => { await onSave(data); if (sel) panelMode = 'device'; else closePanel(); }, 'Gespeichert');
+    run(async () => { await onSave(data); if (ui.sel) ui.panelMode = 'device'; else closePanel(); }, 'Gespeichert');
   });
 }
 const vlanOpts = () => [['', '– keins –'], ...S.vlans.map(v => [v.id, v.vid != null ? `${vtag(v)} · ${v.name}` : v.name])];
@@ -254,7 +259,7 @@ function deviceForm(d) {
     if (!data.name) throw new Error('Name fehlt');
     if (data.rack_id && !data.rack_u) data.rack_u = 1;
     data.meta = {proto: data.proto || null}; delete data.proto;
-    if (isNew) { const r = await api('POST', '/api/devices', data); sel = r.id; } else { await api('PUT', '/api/devices/' + d.id, data); sel = d.id; }
+    if (isNew) { const r = await api('POST', '/api/devices', data); ui.sel = r.id; } else { await api('PUT', '/api/devices/' + d.id, data); ui.sel = d.id; }
   }, '', true);
 }
 function linkForm(l) {
@@ -289,12 +294,12 @@ function linkForm(l) {
 function showLink(id) { const l = S.links.find(x => x.id === id); if (l) linkForm(l); }
 function showBundle(ids) {
   const ls = ids.map(i => S.links.find(x => x.id === i)).filter(Boolean); if (!ls.length) return;
-  const nm = id => { const c = cards.get(id); return c ? c.room || (c.d && c.d.name) || '' : ''; }, A = topOf(ls[0].a_id), B = topOf(ls[0].b_id);
+  const nm = id => { const c = ui.cards.get(id); return c ? c.room || (c.d && c.d.name) || '' : ''; }, A = topOf(ls[0].a_id), B = topOf(ls[0].b_id);
   const side = (l, top) => topOf(l.a_id) === top ? [l.a_id, l.a_port] : [l.b_id, l.b_port], ta = topOf(ls[0].a_id), tb = topOf(ls[0].b_id);
   const rows = ls.map(l => { const [x, xp] = side(l, ta), [y, yp] = topOf(l.a_id) === ta ? [l.b_id, l.b_port] : [l.a_id, l.a_port]; return {l, x: dev(x), xp, y: dev(y), yp}; })
     .sort((p, q) => (p.x ? p.x.name : '').localeCompare(q.x ? q.x.name : '', 'de'));
   const cell = (d, port) => `<a href="#" data-act="show" data-id="${d ? d.id : 0}">${esc(d ? d.name : '?')}</a>${port ? ` <span class="mono muted">${esc(port)}</span>` : ''}`;
-  sel = null;
+  ui.sel = null;
   openPanel(`${closeBtn}<h2>${ls.length} Verbindungen</h2><p class="muted">${esc(bundleKind(ls[0]))} zwischen ${esc(nm(A))} und ${esc(nm(B))}. In der Karte sind sie zu einer Linie zusammengefasst.</p>` +
     rows.map(r => `<div class="rowl"><span class="dot ${r.x ? r.x.status : ''}"></span>${cell(r.x, r.xp)}<span class="muted">↔</span>${cell(r.y, r.yp)}` +
       (ro() ? '' : `<button class="btn sm" style="margin-left:auto" data-act="editLink" data-id="${r.l.id}" aria-label="Verbindung bearbeiten">✎</button>`) + '</div>').join('') +
@@ -302,3 +307,6 @@ function showBundle(ids) {
   focusSel();
 }
 
+Object.assign(hook, {closePanel, ppRefs, showBundle, showDevice, showLink, showRoom});
+
+export {closeBtn, closePanel, devOpts, deviceForm, linkForm, openForm, openPanel, ppMap, ppN, ppSave, ppTitle, ppUsed, showDevice, showFloors, showLink, showRoom, vlanOpts};

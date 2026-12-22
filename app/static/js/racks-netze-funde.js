@@ -1,3 +1,7 @@
+// HomeAtlas – Racks, Netzwerke und Funde.
+import {hook, ui} from './zustand.js';
+import {$, BANDS, NOROOM, PASSIVE, S, SECS, STATUS, TYPES, addrsOf, ago, api, bt, dev, esc, icon, iconUrl, inVlan, int2ip, ip2int, main, match, multi, onShelf, panel, ro, roomOf, run, searchBox, shelfOf, toast, typeIcon, vcol, vlan, vtag} from './kern.js';
+import {openForm, ppMap, ppTitle, ppUsed, showDevice, vlanOpts} from './panel.js';
 // ------------------------------------------------------------ Racks
 const UH = 28;
 function rackBlock(d, r) {
@@ -72,11 +76,11 @@ function bindRack(body) {
     el.addEventListener('pointermove', e => {
       if (sy == null) return;
       if (ro() || (!moved && Math.abs(e.clientY - sy) < 5)) return;
-      moved = true; busy = true; el.classList.add('drag'); el.style.top = (top0 + e.clientY - sy) + 'px';
+      moved = true; ui.busy = true; el.classList.add('drag'); el.style.top = (top0 + e.clientY - sy) + 'px';
     });
     el.addEventListener('pointerup', () => {
       if (sy == null) return;
-      sy = null; busy = false; el.classList.remove('drag');
+      sy = null; ui.busy = false; el.classList.remove('drag');
       const d = dev(+el.dataset.id), hh = d.rack_height || 1;
       if (!moved) return showDevice(d.id);
       const u = Math.min(units - hh + 1, Math.max(1, units - Math.round((parseFloat(el.style.top) - 1) / UH) - hh + 1));
@@ -87,9 +91,8 @@ function bindRack(body) {
 }
 
 // ------------------------------------------------------------ Netzwerke
-let netMode = 'grid', netQ = '', netVlan = '', netSort = {k: 'ip', dir: 1}, findQ = '';
-const match = (q, ...vals) => { q = q.trim().toLowerCase(); return !q || q.split(/\s+/).every(w => vals.some(x => String(x ?? '').toLowerCase().includes(w))); };
-const searchBox = (id, val, ph) => `<input class="inp search" id="${id}" type="search" value="${esc(val)}" placeholder="${ph}" aria-label="${ph}" autocomplete="off">`;
+ui.netMode = 'grid'; let netQ = ''; let netVlan = ''; ui.netSort = {k: 'ip', dir: 1}; let findQ = '';
+
 function netRows() {
   const rows = [];
   for (const d of S.devices) {
@@ -104,19 +107,19 @@ function netRows() {
     ip: f.ip, mac: f.mac || '', vendor: f.vendor || '', vlan_id: f.vlan_id, status: 'pending', seen: f.last_seen});
   return rows;
 }
-const STATUS = {online: 'online', offline: 'offline', unknown: 'unbekannt', pending: 'neu gefunden'};
+
 function netFiltered() {
-  const k = netSort.k, key = r => k === 'ip' ? (/^\d+\.\d+\.\d+\.\d+$/.test(r.ip) ? ip2int(r.ip) : 0) : k === 'seen' ? (r.seen || 0) :
+  const k = ui.netSort.k, key = r => k === 'ip' ? (/^\d+\.\d+\.\d+\.\d+$/.test(r.ip) ? ip2int(r.ip) : 0) : k === 'seen' ? (r.seen || 0) :
     k === 'vlan' ? ((vlan(r.vlan_id) || {}).vid ?? 99999) : String(r[k] || '').toLowerCase();
   return netRows().filter(r => (!netVlan || String(r.vlan_id) === netVlan) &&
     match(netQ, r.ip, r.name, r.hostname, r.type, r.room, r.mac, r.vendor, STATUS[r.status], (vlan(r.vlan_id) || {}).name, vtag(vlan(r.vlan_id))))
-    .sort((a, b) => { const x = key(a), y = key(b); return (x < y ? -1 : x > y ? 1 : 0) * netSort.dir; });
+    .sort((a, b) => { const x = key(a), y = key(b); return (x < y ? -1 : x > y ? 1 : 0) * ui.netSort.dir; });
 }
 function netTable() {
   const rows = netFiltered(), cols = [['status', 'Status'], ['ip', 'IP-Adresse'], ['name', 'Gerät'], ['hostname', 'Hostname'], ['type', 'Typ'], ['room', 'Raum'], ['mac', 'MAC'],
     ['vendor', 'Hersteller'], ['vlan', 'Netzwerk'], ['seen', 'Zuletzt gesehen']];
   return `<div class="muted" style="font-size:12.5px;margin-bottom:8px">${rows.length} ${rows.length === 1 ? 'Adresse' : 'Adressen'}</div><div class="tscroll"><table class="t sortable"><tr><th style="width:28px"><input type="checkbox" data-act="rowAll" aria-label="Alle auswählen"></th>` +
-    cols.map(([k, l]) => `<th data-act="netSort" data-k="${k}" aria-sort="${netSort.k === k ? (netSort.dir > 0 ? 'ascending' : 'descending') : 'none'}">${l}${netSort.k === k ? (netSort.dir > 0 ? ' ▲' : ' ▼') : ''}</th>`).join('') + '</tr>' +
+    cols.map(([k, l]) => `<th data-act="netSort" data-k="${k}" aria-sort="${ui.netSort.k === k ? (ui.netSort.dir > 0 ? 'ascending' : 'descending') : 'none'}">${l}${ui.netSort.k === k ? (ui.netSort.dir > 0 ? ' ▲' : ' ▼') : ''}</th>`).join('') + '</tr>' +
     (rows.map(r => { const v = vlan(r.vlan_id);
       return `<tr class="clk" ${r.find ? 'data-act="goFinds"' : `data-act="show" data-id="${r.id}"`}><td>${r.find ? '' : `<input type="checkbox" data-act="rowSel" data-id="${r.id}"${multi.has(r.id) ? ' checked' : ''} aria-label="${esc(r.name)} auswählen">`}</td><td><span class="dot ${r.status === 'pending' ? 'pending' : r.status}"></span> ${STATUS[r.status]}</td>` +
         `<td class="mono">${esc(r.ip)}</td><td>${r.find ? '<span class="muted">– noch nicht dokumentiert –</span>' : `<b>${esc(r.name)}</b>`}</td><td class="mono">${esc(r.hostname)}</td><td>${esc(r.type)}</td><td>${esc(r.room || '')}</td>` +
@@ -178,18 +181,18 @@ function wlanForm(w) {
     ['aps', 'Ausgestrahlt von (Mehrfachauswahl)', 'multi', aps], ['note', 'Notiz (z. B. Gäste, nur IoT)']], isNew ? {aps: []} : w, async data => {
     if (!data.ssid) throw new Error('SSID fehlt');
     if (isNew) await api('POST', '/api/wlans', data); else await api('PUT', '/api/wlans/' + w.id, data);
-  }, isNew ? '' : `<button class="btn bad" type="button" data-act="delWlan" data-id="${w.id}">Löschen</button>`, !!sel);
+  }, isNew ? '' : `<button class="btn bad" type="button" data-act="delWlan" data-id="${w.id}">Löschen</button>`, !!ui.sel);
 }
 function fillNets() {
-  const b = $('#netbody'); if (b) b.innerHTML = netMode === 'table' ? netTable() : netGrid();
+  const b = $('#netbody'); if (b) b.innerHTML = ui.netMode === 'table' ? netTable() : netGrid();
   const w = $('#wlanbody'); if (w) w.innerHTML = wlanSection();
 }
 function renderNets() {
   main.innerHTML = `<div class="page"><div class="bar"><h2>Netzwerke &amp; VLANs</h2><button class="btn pri" data-act="newVlan">+ Netzwerk</button>` +
-    `<span class="seg"><button class="btn sm${netMode === 'grid' ? ' on' : ''}" data-act="netMode" data-m="grid">Raster</button><button class="btn sm${netMode === 'table' ? ' on' : ''}" data-act="netMode" data-m="table">Tabelle</button></span>` +
+    `<span class="seg"><button class="btn sm${ui.netMode === 'grid' ? ' on' : ''}" data-act="netMode" data-m="grid">Raster</button><button class="btn sm${ui.netMode === 'table' ? ' on' : ''}" data-act="netMode" data-m="table">Tabelle</button></span>` +
     `<span class="grow"></span><span class="muted">Auto-Scan alle ${esc(S.settings.scan_interval_min)} min</span></div>` +
-    `<div class="bar">${searchBox('netq', netQ, netMode === 'table' ? 'Suchen: IP, Name, MAC, Hersteller …' : 'Netzwerk suchen …')}` +
-    (netMode === 'table' ? `<select class="inp" id="netv" style="width:auto" aria-label="Netzwerk filtern"><option value="">Alle Netzwerke</option>${S.vlans.map(v => `<option value="${v.id}"${String(v.id) === netVlan ? ' selected' : ''}>${esc(v.vid != null ? vtag(v) + ' · ' + v.name : v.name)}</option>`).join('')}</select>` +
+    `<div class="bar">${searchBox('netq', netQ, ui.netMode === 'table' ? 'Suchen: IP, Name, MAC, Hersteller …' : 'Netzwerk suchen …')}` +
+    (ui.netMode === 'table' ? `<select class="inp" id="netv" style="width:auto" aria-label="Netzwerk filtern"><option value="">Alle Netzwerke</option>${S.vlans.map(v => `<option value="${v.id}"${String(v.id) === netVlan ? ' selected' : ''}>${esc(v.vid != null ? vtag(v) + ' · ' + v.name : v.name)}</option>`).join('')}</select>` +
       `<button class="btn" data-act="netCsv">CSV</button>` : '') + '</div>' +
     (S.scanner.privileged ? '' : '<div class="hint" style="margin-bottom:14px">Der Container läuft ohne Root-Rechte – MAC-Adressen und Hersteller werden so nicht erkannt.</div>') +
     '<div id="netbody"></div><div id="wlanbody"></div></div>';
@@ -274,3 +277,6 @@ function renderFinds() {
   bindStale();
 }
 
+Object.assign(hook, {renderFinds, renderNets, renderRacks});
+
+export {fillNets, netFiltered, renderNets, staleList, vlanForm, wlanForm};

@@ -1,15 +1,20 @@
+// HomeAtlas – Dienste, Patchstand, Backups, Aufgaben und Anbindungen.
+import {hook, ui} from './zustand.js';
+import {$, PASSIVE, S, TYPES, ago, api, dev, esc, load, main, panel, ro, stamp, svcIcon, toast} from './kern.js';
+import {comboize} from './auswahl.js';
+import {closeBtn, devOpts, openForm, openPanel} from './panel.js';
 // ------------------------------------------------------------ Anbindungen
 // ------------------------------------------------------------ Dienste und Namen
-let SVC = null, svcGen = 0, svcMode = (() => { try { return localStorage.getItem('homeatlas.svcmode') || 'tiles'; } catch (e) { return 'tiles'; } })();
+let SVC = null; let svcGen = 0; ui.svcMode = (() => { try { return localStorage.getItem('homeatlas.svcmode') || 'tiles'; } catch (e) { return 'tiles'; } })();
 const SRCNAME = {pihole: 'Pi-hole', opnsense: 'OPNsense', caddy: 'Caddy', cloudflare: 'Cloudflare'};
 const certTxt = s => s.cert_days == null ? '' : s.cert_days < 0 ? 'abgelaufen' : s.cert_days + ' Tage';
 const certCls = s => s.cert_days == null ? '' : s.cert_days < 14 ? 'bad' : s.cert_days < 30 ? 'warn' : 'ok';
-const svcIcon = s => iconUrl(s.icon || (s.host || s.name || 'globe').split('.')[0].toLowerCase());
+
 async function renderServices(keep) {
   const gen = ++svcGen;
   if (!keep || !SVC) main.innerHTML = '<div class="page"><h2>Dienste</h2><p class="muted">Lade Dienste …</p></div>';
-  try { SVC = await api('GET', '/api/services'); } catch (e) { if (view === 'services') main.innerHTML = `<div class="page"><h2>Dienste</h2><p class="muted">${esc(e.message)}</p></div>`; return; }
-  if (view !== 'services' || gen !== svcGen) return;
+  try { SVC = await api('GET', '/api/services'); } catch (e) { if (ui.view === 'services') main.innerHTML = `<div class="page"><h2>Dienste</h2><p class="muted">${esc(e.message)}</p></div>`; return; }
+  if (ui.view !== 'services' || gen !== svcGen) return;
   const o = SVC, src = o.sources, any = Object.values(src).some(Boolean);
   const names = s => [...s.internal.map(n => `<span class="pill nm in" title="intern über ${SRCNAME[n.source]} → ${esc(n.value)}">intern</span>`),
     ...s.external.map(n => `<span class="pill nm ex" title="öffentlich bei Cloudflare → ${esc(n.value)}${n.proxied ? ' (über Cloudflare geleitet)' : ''}">öffentlich</span>`),
@@ -22,16 +27,16 @@ async function renderServices(keep) {
     `<td>${s.device_id ? `<a href="#" data-act="show" data-id="${s.device_id}">${esc(s.device || '')}</a>` : '<span class="muted">–</span>'}<div class="muted mono" style="font-size:11.5px">${esc(s.upstreams.join(', '))}</div></td>` +
     `<td>${names(s) || '<span class="muted">–</span>'}</td><td>${s.cert_days == null ? '<span class="muted">–</span>' : `<span class="cert ${certCls(s)}" title="${esc(s.cert_issuer || '')}">${certTxt(s)}</span>`}</td>` +
     `<td>${s.notes.map(n => `<div class="svcnote">${esc(n)}</div>`).join('')}</td><td>${ro() ? '' : `<button class="btn sm" data-act="svcEdit" data-id="${s.id}" aria-label="${esc(s.name)} bearbeiten">✎</button>`}</td></tr>`;
-  const shown = svcMode === 'tiles' ? o.services.filter(s => s.pinned) : o.services;
-  let h = `<div class="page"><div class="bar"><h2>Dienste</h2><div class="seg"><button class="btn sm${svcMode === 'tiles' ? ' on' : ''}" data-act="svcMode" data-m="tiles" aria-pressed="${svcMode === 'tiles'}">Kacheln</button>` +
-    `<button class="btn sm${svcMode === 'table' ? ' on' : ''}" data-act="svcMode" data-m="table" aria-pressed="${svcMode === 'table'}">Tabelle</button></div>` +
+  const shown = ui.svcMode === 'tiles' ? o.services.filter(s => s.pinned) : o.services;
+  let h = `<div class="page"><div class="bar"><h2>Dienste</h2><div class="seg"><button class="btn sm${ui.svcMode === 'tiles' ? ' on' : ''}" data-act="svcMode" data-m="tiles" aria-pressed="${ui.svcMode === 'tiles'}">Kacheln</button>` +
+    `<button class="btn sm${ui.svcMode === 'table' ? ' on' : ''}" data-act="svcMode" data-m="table" aria-pressed="${ui.svcMode === 'table'}">Tabelle</button></div>` +
     (ro() ? '' : '<button class="btn pri" data-act="svcPublish">Dienst veröffentlichen</button><button class="btn" data-act="svcNew">+ Dienst</button>' + (o.pihole_write ? '<button class="btn" data-act="nameNew">+ DNS-Eintrag</button>' : '') + (o.cloudflare_write ? '<button class="btn" data-act="nameNewCf">+ Öffentlicher Eintrag</button>' : '')) + '</div>';
   if (!any) h += `<div class="hint"><b>Noch keine Quelle angebunden.</b><br>Unter <b>Anbindungen</b> Pi-hole, Caddy oder Cloudflare eintragen. HomeAtlas liest dann, unter welchen Namen deine Dienste erreichbar sind, und prüft, ob die Kette vom Namen bis zum Dienst stimmt. Dienste lassen sich auch von Hand anlegen.</div>`;
   if (o.findings.length) h += `<div class="box svcfind"><h3 style="margin:0 0 6px">Auffällig (${o.findings.length})</h3>${o.findings.map(f => `<div class="rowl"><span class="dot warn"></span><span>${esc(f)}</span></div>`).join('')}</div>`;
-  if (shown.length) h += svcMode === 'tiles' ? `<div class="svcgrid">${shown.map(tile).join('')}</div>`
+  if (shown.length) h += ui.svcMode === 'tiles' ? `<div class="svcgrid">${shown.map(tile).join('')}</div>`
     : `<div class="box" style="overflow-x:auto"><table class="t svct"><thead><tr><th></th><th>Dienst</th><th>Läuft auf</th><th>Erreichbar</th><th>Zertifikat</th><th>Hinweis</th><th></th></tr></thead><tbody>${shown.map(row).join('')}</tbody></table></div>`;
   else if (any || o.services.length) h += `<p class="muted">${o.services.length ? 'Kein Dienst ist als Kachel markiert. In der Tabelle stehen alle.' : 'Noch keine Dienste. Sie entstehen aus den Caddy-Routen oder von Hand über „+ Dienst“.'}</p>`;
-  if (svcMode === 'table' && o.names.length) h += `<h3 class="faint" style="margin-top:24px">Weitere Namen (${o.names.length})</h3><div class="box" style="overflow-x:auto"><table class="t"><thead><tr><th>Name</th><th>Quelle</th><th>zeigt auf</th><th>Gerät</th><th>Hinweis</th><th></th></tr></thead><tbody>` +
+  if (ui.svcMode === 'table' && o.names.length) h += `<h3 class="faint" style="margin-top:24px">Weitere Namen (${o.names.length})</h3><div class="box" style="overflow-x:auto"><table class="t"><thead><tr><th>Name</th><th>Quelle</th><th>zeigt auf</th><th>Gerät</th><th>Hinweis</th><th></th></tr></thead><tbody>` +
     o.names.map(n => `<tr><td class="mono">${esc(n.name)}</td><td>${SRCNAME[n.source] || esc(n.source)}</td><td class="mono">${esc(n.rtype === 'CNAME' ? n.value + (n.target !== n.value ? ' → ' + n.target : '') : n.value)}</td>` +
       `<td>${n.device_id ? `<a href="#" data-act="show" data-id="${n.device_id}">${esc(n.device)}</a>` : '<span class="muted">–</span>'}</td><td>${n.note ? `<div class="svcnote">${esc(n.note)}</div>` : ''}</td><td>${n.source === 'pihole' && o.pihole_write && !ro() ? `<button class="btn sm bad" data-act="nameDel" data-n="${esc(n.name)}" data-t="${n.rtype === 'CNAME' ? 'CNAME' : 'A'}" data-v="${esc(n.value)}" aria-label="${esc(n.name)} in Pi-hole löschen">Löschen</button>` : n.source === 'cloudflare' && o.cloudflare_write && !ro() ? `<button class="btn sm bad" data-act="nameDelCf" data-n="${esc(n.name)}" data-t="${esc(n.rtype)}" data-v="${esc(n.value)}" aria-label="${esc(n.name)} bei Cloudflare löschen">Löschen</button>` : ''}</td></tr>`).join('') + '</tbody></table></div>';
   if (any) h += `<p class="muted" style="font-size:12.5px;margin-top:14px">Quellen: ${Object.entries(src).filter(([, v]) => v).map(([k]) => SRCNAME[k]).join(', ')}. „intern“ heißt: der Name ist im eigenen DNS eingetragen. „öffentlich“: er steht bei Cloudflare. „Proxy“: Caddy nimmt ihn an und leitet weiter.</p>`;
@@ -40,7 +45,7 @@ async function renderServices(keep) {
 function publishForm() {
   const o = SVC || {}, devs = S.devices.filter(d => d.type !== 'group' && !PASSIVE.has(d.type)).sort((a, b) => a.name.localeCompare(b.name, 'de'));
   if (ro()) return;
-  sel = null;
+  ui.sel = null;
   openPanel(`<div class="phead"><h2>Dienst veröffentlichen</h2>${closeBtn}</div><p class="muted" style="margin-top:0">Aus Gerät und Port wird ein Dienst mit eigenem Namen. HomeAtlas legt den Dienst an, setzt auf Wunsch den DNS-Eintrag in Pi-hole und gibt dir den Block für das Caddyfile. An Caddy selbst ändert HomeAtlas nichts.</p>` +
     `<form class="f" id="pubf"><label>Name im Netz<input name="host" placeholder="immich.home.lan" autocomplete="off" required></label>` +
     `<label>Läuft auf<select name="device_id" required>${devs.map(d => `<option value="${d.id}">${esc(d.name)}${d.ip ? ' · ' + esc(d.ip) : ''}</option>`).join('')}</select></label>` +
@@ -60,7 +65,7 @@ function publishForm() {
       $('#pubout').innerHTML = `<h3>Ergebnis</h3>${r.steps.map(x => `<div class="rowl" style="align-items:baseline"><span class="dot ${x.ok === true ? 'online' : x.ok === false ? 'offline' : 'warn'}"></span><span>${esc(x.text)}</span></div>`).join('')}` +
         (r.caddy_block ? `<pre class="cmd" style="margin-top:10px">${esc(r.caddy_block)}</pre><div class="acts"><button class="btn sm" type="button" data-act="ipamCopy" data-v="${esc(r.caddy_block)}">Block kopieren</button></div>` : '');
       f.querySelector('button[type=submit]').disabled = true;
-      await load(true); panelMode = 'publish'; renderServices(true);
+      await load(true); ui.panelMode = 'publish'; renderServices(true);
     } catch (x) { toast(x.message, true); }
   });
 }
@@ -78,8 +83,8 @@ let PATCH = null, patchGen = 0, patchPk = null;
 async function renderPatch(keep) {
   const gen = ++patchGen;
   if (!keep || !PATCH) main.innerHTML = '<div class="page"><h2>Patchstand</h2><p class="muted">Lade …</p></div>';
-  try { PATCH = await api('GET', '/api/patchstate'); } catch (e) { if (view === 'patch') main.innerHTML = `<div class="page"><h2>Patchstand</h2><p class="muted">${esc(e.message)}</p></div>`; return; }
-  if (view !== 'patch' || gen !== patchGen) return;
+  try { PATCH = await api('GET', '/api/patchstate'); } catch (e) { if (ui.view === 'patch') main.innerHTML = `<div class="page"><h2>Patchstand</h2><p class="muted">${esc(e.message)}</p></div>`; return; }
+  if (ui.view !== 'patch' || gen !== patchGen) return;
   const p = PATCH, since = t => { const s = p.now - t; return s < 5400 ? Math.max(1, Math.round(s / 60)) + ' min' : s < 172800 ? Math.round(s / 3600) + ' h' : Math.round(s / 86400) + ' Tagen'; };
   const upd = r => { const x = r.report; if (!x) return r.firmware ? `<b class="lv warn">${r.firmware} ${r.firmware === 1 ? 'Update' : 'Updates'}</b>` : '<span class="lv ok">aktuell</span>';
     if (x.updates == null) return '<span class="muted">unbekannt</span>';
@@ -112,7 +117,7 @@ async function patchPackages(id) {
   const d = dev(id); if (!d) return;
   try {
     const r = (await api('GET', '/api/reports')).reports.find(x => x.device_id === id), pk = ((r && r.data && r.data.updates) || {}).packages || [];
-    sel = null;
+    ui.sel = null;
     openPanel(`${closeBtn}<h2>${esc(d.name)}: offene Updates</h2><p class="muted">${pk.length} Pakete${pk.length >= 200 ? ' (nur die ersten 200)' : ''}, Sicherheitsupdates zuerst.</p>` +
       pk.slice().sort((a, b) => (b.security - a.security) || a.name.localeCompare(b.name)).map(x => `<div class="rowl" style="flex-wrap:wrap"><span class="dot ${x.security ? 'offline' : ''}"></span><b style="overflow-wrap:anywhere">${esc(x.name)}</b><span class="mono muted" style="margin-left:auto;font-size:12px">${esc([x.from, x.to].filter(Boolean).join(' → '))}</span></div>`).join(''), 'patch');
   } catch (e) { toast(e.message, true); }
@@ -123,8 +128,8 @@ let BK = null, bkGen = 0;
 async function renderBackups(keep) {
   const gen = ++bkGen;
   if (!keep || !BK) main.innerHTML = '<div class="page"><h2>Backups</h2><p class="muted">Lade …</p></div>';
-  try { BK = await api('GET', '/api/backupstate'); } catch (e) { if (view === 'backups') main.innerHTML = `<div class="page"><h2>Backups</h2><p class="muted">${esc(e.message)}</p></div>`; return; }
-  if (view !== 'backups' || gen !== bkGen) return;
+  try { BK = await api('GET', '/api/backupstate'); } catch (e) { if (ui.view === 'backups') main.innerHTML = `<div class="page"><h2>Backups</h2><p class="muted">${esc(e.message)}</p></div>`; return; }
+  if (ui.view !== 'backups' || gen !== bkGen) return;
   const o = BK, SRC = {pbs: 'Proxmox Backup Server', backrest: 'Backrest'};
   const since = t => { if (!t) return 'nie'; const s = o.now - t; return s < 5400 ? 'vor ' + Math.max(1, Math.round(s / 60)) + ' min' : s < 172800 ? 'vor ' + Math.round(s / 3600) + ' h' : 'vor ' + Math.round(s / 86400) + ' Tagen'; };
   const dot = r => `<span class="dot ${r.level === 'bad' ? 'offline' : r.level === 'warn' ? 'warn' : 'online'}"></span>`;
@@ -144,7 +149,7 @@ async function renderBackups(keep) {
 }
 
 // ------------------------------------------------------------ Aufgaben und Lage
-let TASKS = null, taskGen = 0, taskDone = false;
+let TASKS = null; let taskGen = 0; ui.taskDone = false;
 const TASK_PRESETS = [['Wiederherstellung einer Sicherung testen', 90], ['Zugangsdaten-Schlüssel und Export sicher ablegen', 180], ['USV: Batterie und Laufzeit prüfen', 180],
   ['Firewall-Regeln und Portfreigaben durchsehen', 180], ['Staubfilter und Lüfter im Rack reinigen', 90], ['Nicht mehr genutzte Konten und API-Schlüssel entfernen', 180], ['Dokumentation mit der Wirklichkeit abgleichen', 90]];
 const dueTxt = (t, now) => { if (!t.due) return 'ohne Termin'; const d = Math.round((t.due - now) / 86400); return d < -1 ? `seit ${-d} Tagen fällig` : d < 0 ? 'seit gestern fällig' : d === 0 ? 'heute fällig' : d === 1 ? 'morgen fällig' : `in ${d} Tagen`; };
@@ -165,8 +170,8 @@ async function renderTasks(keep) {
   const gen = ++taskGen;
   if (!keep || !TASKS) main.innerHTML = '<div class="page"><h2>Aufgaben</h2><p class="muted">Lade …</p></div>';
   let lage;
-  try { [TASKS, lage] = await Promise.all([api('GET', '/api/tasks'), api('GET', '/api/lage')]); } catch (e) { if (view === 'tasks') main.innerHTML = `<div class="page"><h2>Aufgaben</h2><p class="muted">${esc(e.message)}</p></div>`; return; }
-  if (view !== 'tasks' || gen !== taskGen) return;
+  try { [TASKS, lage] = await Promise.all([api('GET', '/api/tasks'), api('GET', '/api/lage')]); } catch (e) { if (ui.view === 'tasks') main.innerHTML = `<div class="page"><h2>Aufgaben</h2><p class="muted">${esc(e.message)}</p></div>`; return; }
+  if (ui.view !== 'tasks' || gen !== taskGen) return;
   const T = TASKS, w = !ro();
   const row = t => `<div class="rowl task ${t.state}"><button class="tick" data-act="taskDone" data-id="${t.id}" aria-label="${esc(t.title)} erledigen" title="Erledigt"${w ? '' : ' disabled'}></button>` +
     `<div style="flex:1;min-width:0"><b>${esc(t.title)}</b><div class="muted" style="font-size:12.5px">${[`<span class="lv ${t.state === 'overdue' ? 'bad' : t.state === 'soon' ? 'warn' : ''}">${dueTxt(t, T.now)}</span>`,
@@ -180,8 +185,8 @@ async function renderTasks(keep) {
   h += `<h3 class="faint" style="margin-top:24px">Aus dem Zustand (${T.derived.length})</h3><div class="box">${T.derived.map(t => `<div class="rowl" style="flex-wrap:wrap"><span class="dot ${t.level === 'bad' ? 'offline' : 'warn'}"></span>` +
     `<a href="#" data-act="goView" data-v="${t.view}"><b>${esc(t.title)}</b></a><span class="muted">${esc(t.detail || '')}</span>${t.device_id ? `<a href="#" style="margin-left:auto" data-act="show" data-id="${t.device_id}">Gerät</a>` : ''}</div>`).join('') || '<p class="muted" style="margin:0">Nichts zu tun.</p>'}` +
     `<p class="muted" style="font-size:12.5px;margin:10px 0 0">Diese Punkte liest HomeAtlas aus Patchstand, Firmware und Zertifikaten. Sie verschwinden von selbst, sobald die Ursache behoben ist.</p></div>`;
-  if (T.done.length) h += `<p style="margin-top:14px"><button class="btn sm" data-act="taskDoneShow">${taskDone ? 'Erledigte ausblenden' : `Erledigte zeigen (${T.done.length})`}</button></p>` +
-    (taskDone ? `<div class="box">${T.done.map(t => `<div class="rowl"><span class="muted" style="text-decoration:line-through">${esc(t.title)}</span><span class="muted" style="margin-left:auto;font-size:12px">${stamp(t.done_at)}${t.last_by ? ' · ' + esc(t.last_by) : ''}</span>${w ? `<button class="btn sm" data-act="taskUndo" data-id="${t.id}">Wieder öffnen</button>` : ''}</div>`).join('')}</div>` : '');
+  if (T.done.length) h += `<p style="margin-top:14px"><button class="btn sm" data-act="taskDoneShow">${ui.taskDone ? 'Erledigte ausblenden' : `Erledigte zeigen (${T.done.length})`}</button></p>` +
+    (ui.taskDone ? `<div class="box">${T.done.map(t => `<div class="rowl"><span class="muted" style="text-decoration:line-through">${esc(t.title)}</span><span class="muted" style="margin-left:auto;font-size:12px">${stamp(t.done_at)}${t.last_by ? ' · ' + esc(t.last_by) : ''}</span>${w ? `<button class="btn sm" data-act="taskUndo" data-id="${t.id}">Wieder öffnen</button>` : ''}</div>`).join('')}</div>` : '');
   main.innerHTML = h + '</div>';
 }
 function taskForm(t) {
@@ -244,7 +249,7 @@ function renderInteg() {
   if (qi) qi.addEventListener('input', () => { integQ = qi.value; const pos = qi.selectionStart; renderInteg(); const n = $('#integq'); if (n) { n.focus(); n.setSelectionRange(pos, pos); } });
 }
 function integPick() {
-  sel = null;
+  ui.sel = null;
   openPanel(`<div class="phead"><h2>Neue Anbindung</h2>${closeBtn}</div>` + [...KIND_GROUPS, ['Weitere', Object.keys(S.kinds).filter(k => !KIND_GROUPS.some(([, ks]) => ks.includes(k)))]].map(([g, ks]) => { const xs = ks.filter(k => S.kinds[k]);
     return xs.length ? `<h3>${g}</h3>` + xs.map(k => `<button class="igpick" data-act="newInteg" data-kind="${k}"><b>${esc(S.kinds[k].label)}</b><span class="muted">${S.integrations.filter(i => i.kind === k).length || ''}</span></button>`).join('') : ''; }).join(''), 'form');
 }
@@ -277,7 +282,7 @@ function integForm(i) {
     const id = isNew ? (await api('POST', '/api/integrations', body)).id : (await api('PUT', '/api/integrations/' + i.id, body), i.id);
     const r = await api('POST', `/api/integrations/${id}/sync`);
     setTimeout(() => toast(r.status, r.status.startsWith('Fehler')), 50);
-  }, (isNew ? '' : `<button class="btn bad" type="button" data-act="delInteg" data-id="${i.id}">Anbindung löschen</button>`) + (k.help ? `<div class="hint" style="margin-top:12px;font-size:12.5px">${esc(k.help)}</div>` : ''), !!i.device_id && sel === i.device_id);
+  }, (isNew ? '' : `<button class="btn bad" type="button" data-act="delInteg" data-id="${i.id}">Anbindung löschen</button>`) + (k.help ? `<div class="hint" style="margin-top:12px;font-size:12.5px">${esc(k.help)}</div>` : ''), !!i.device_id && ui.sel === i.device_id);
   const pick = $('[name=pick]', panel);
   if (pick) pick.addEventListener('change', () => {
     const c = cands.find(x => x.v === pick.value), f = n => $(`[name=${n}]`, panel);
@@ -289,3 +294,6 @@ function integForm(i) {
   });
 }
 
+Object.assign(hook, {renderBackups, renderInteg, renderPatch, renderServices, renderTasks});
+
+export {SVC, TASKS, integForm, integPick, isLocal, lageHtml, patchPackages, publishForm, renderBackups, renderPatch, renderServices, renderTasks, svcForm, taskForm};
