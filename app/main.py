@@ -13,14 +13,14 @@ from fastapi import Body, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from . import auth, backup, connectors, db, importer, ipam, monitor, notify, scanner, types, updates, insights, audit, vault, services, reports, tasks, mcp, sources
+from . import auth, backup, connectors, db, importer, ipam, monitor, notify, scanner, types, updates, insights, audit, vault, services, reports, tasks, mcp, sources, protect
 
 STATIC = Path(__file__).parent / "static"
 ICON_CACHE = db.DATA / "icons"
 ICON_SOURCES = ["https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/{}.svg",
                 "https://raw.githubusercontent.com/homarr-labs/dashboard-icons/main/svg/{}.svg"]
 _icon_miss = {}
-VERSION = "0.37.1"
+VERSION = "0.38.0"
 
 
 def _build_id():
@@ -71,6 +71,7 @@ app.include_router(services.router)
 app.include_router(reports.router)
 app.include_router(tasks.router)
 app.include_router(mcp.router)
+app.include_router(protect.router)
 
 
 def _scheduler():
@@ -82,6 +83,7 @@ def _scheduler():
             reports.tick()
             tasks.tick()
             sources.tick()
+            protect.tick()
             scanner.due_scans()
         except Exception as e:  # noqa: BLE001
             print("scheduler:", e, flush=True)

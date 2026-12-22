@@ -118,6 +118,31 @@ async function patchPackages(id) {
   } catch (e) { toast(e.message, true); }
 }
 
+// ------------------------------------------------------------ Backup-Status
+let BK = null, bkGen = 0;
+async function renderBackups(keep) {
+  const gen = ++bkGen;
+  if (!keep || !BK) main.innerHTML = '<div class="page"><h2>Backups</h2><p class="muted">Lade …</p></div>';
+  try { BK = await api('GET', '/api/backupstate'); } catch (e) { if (view === 'backups') main.innerHTML = `<div class="page"><h2>Backups</h2><p class="muted">${esc(e.message)}</p></div>`; return; }
+  if (view !== 'backups' || gen !== bkGen) return;
+  const o = BK, SRC = {pbs: 'Proxmox Backup Server', backrest: 'Backrest'};
+  const since = t => { if (!t) return 'nie'; const s = o.now - t; return s < 5400 ? 'vor ' + Math.max(1, Math.round(s / 60)) + ' min' : s < 172800 ? 'vor ' + Math.round(s / 3600) + ' h' : 'vor ' + Math.round(s / 86400) + ' Tagen'; };
+  const dot = r => `<span class="dot ${r.level === 'bad' ? 'offline' : r.level === 'warn' ? 'warn' : 'online'}"></span>`;
+  const jobs = o.rows.filter(r => r.kind !== 'store'), stores = o.rows.filter(r => r.kind === 'store');
+  let h = `<div class="page"><div class="bar"><h2>Backups</h2><button class="btn" data-act="bkRefresh">Aktualisieren</button></div>`;
+  if (!o.sources.length) h += `<div class="hint"><b>Noch keine Backup-Quelle angebunden.</b><br>Unter <b>Anbindungen</b> Proxmox Backup Server oder Backrest eintragen. HomeAtlas zeigt dann, wann jedes System zuletzt gesichert wurde, und welche Systeme gar nicht gesichert werden.</div>`;
+  else h += `<div class="ins-grid">${[['Probleme', o.counts.bad, 'bad'], ['Hinweise', o.counts.warn, 'warn'], ['In Ordnung', o.counts.ok, 'ok'], ['Ohne Sicherung', o.missing.length, 'bad']].map(([l, v, c]) => `<div class="ins-card"><span class="muted">${l}</span><strong class="lv ${v ? c : ''}">${v}</strong></div>`).join('')}</div>`;
+  if (stores.length) h += `<div class="box" style="margin-bottom:12px">${stores.map(r => `<div class="rowl">${dot(r)}<b>${esc(r.label)}</b><span class="muted">${esc(r.integration)}</span><span style="margin-left:auto" class="lv ${r.level === 'ok' ? '' : r.level}">${r.pct} % belegt</span></div>`).join('')}</div>`;
+  if (jobs.length) h += `<div class="box" style="overflow-x:auto"><table class="t svct"><thead><tr><th></th><th>Gesichert wird</th><th>Gerät</th><th>Letzte Sicherung</th><th>Anzahl</th><th>Hinweis</th><th></th></tr></thead><tbody>` +
+    jobs.map(r => `<tr><td>${dot(r)}</td><td>${esc(r.label)}<div class="muted" style="font-size:11.5px">${esc(SRC[r.source] || r.source)}</div></td>` +
+      `<td>${r.device_id ? `<a href="#" data-act="show" data-id="${r.device_id}">${esc(r.device)}</a>` : '<span class="muted">nicht zugeordnet</span>'}</td>` +
+      `<td style="white-space:nowrap">${since(r.last_ok)}</td><td>${r.count ?? ''}</td><td>${r.problem ? `<div class="svcnote${r.level === 'bad' ? ' bad' : ''}">${esc(r.problem)}</div>` : ''}</td>` +
+      `<td>${ro() ? '' : `<button class="btn sm" data-act="bkAssign" data-id="${r.id}" data-l="${esc(r.label)}" data-d="${r.device_id || ''}">Gerät</button>`}</td></tr>`).join('') + '</tbody></table></div>';
+  if (o.missing.length) h += `<h3 class="faint" style="margin-top:24px">Ohne Sicherung (${o.missing.length})</h3><div class="box"><div class="ins-devs">${o.missing.map(u => `<a href="#" class="ins-dev" data-act="show" data-id="${u.id}">${esc(u.name)}<span class="muted">${esc(TYPES[u.type] || '')}</span></a>`).join('')}</div>` +
+    `<p class="muted" style="font-size:12.5px;margin:10px 0 0">Server, virtuelle Maschinen, Container (LXC), NAS und Rechner, zu denen HomeAtlas keine Sicherung kennt. Wird ein System anders gesichert, ordne den passenden Eintrag oben über „Gerät“ zu.</p></div>`;
+  main.innerHTML = h + '</div>';
+}
+
 // ------------------------------------------------------------ Aufgaben und Lage
 let TASKS = null, taskGen = 0, taskDone = false;
 const TASK_PRESETS = [['Wiederherstellung einer Sicherung testen', 90], ['Zugangsdaten-Schlüssel und Export sicher ablegen', 180], ['USV: Batterie und Laufzeit prüfen', 180],

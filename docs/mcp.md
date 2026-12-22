@@ -17,6 +17,7 @@ HomeAtlas bringt einen MCP-Server mit. Damit kann ein KI-Assistent wie Claude di
 | `homeatlas_list_services` | Dienste mit Namen, Proxy-Ziel, Zertifikat, Auffälligkeiten |
 | `homeatlas_list_names` | DNS-Namen aus Pi-hole, OPNsense, Cloudflare, Caddy |
 | `homeatlas_patch_state` | welche Rechner Updates, Sicherheitsupdates oder einen Neustart brauchen |
+| `homeatlas_backup_state` | letzte Sicherung je System, Probleme, Systeme ohne Sicherung |
 | `homeatlas_list_tasks` | offene und abgeleitete Aufgaben |
 | `homeatlas_impact` | was ausfällt, wenn ein Gerät ausfällt |
 | `homeatlas_networks` | Netze und VLANs |

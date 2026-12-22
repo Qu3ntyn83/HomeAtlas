@@ -102,6 +102,13 @@ def t_impact(a):
             "note": "Grundlage sind die dokumentierten Verbindungen; Abhängigkeiten zwischen Diensten sind nicht erfasst."}
 
 
+def t_backup_state(a):
+    from . import protect
+    o = protect.overview()
+    return {"counts": o["counts"], "sources": o["sources"], "without_backup": [m["name"] for m in o["missing"]],
+            "entries": [{k: r[k] for k in ("label", "device", "source", "kind", "last_ok", "count", "pct", "level", "problem")} for r in o["rows"]], "now": o["now"]}
+
+
 def t_networks(a):
     return {"networks": [{k: v.get(k) for k in ("id", "vid", "name", "subnet", "gateway", "note")} | {"devices": n["c"]}
                          for v in db.q("SELECT * FROM vlans ORDER BY vid IS NULL, vid")
@@ -165,6 +172,7 @@ TOOLS = {
     "homeatlas_patch_state": (t_patch_state, "Patchstand: welche Rechner haben offene Updates, Sicherheitsupdates, ausstehenden Neustart oder andere Probleme.", _schema(), RO, "read"),
     "homeatlas_list_tasks": (t_list_tasks, "Offene eigene Aufgaben und aus dem Zustand abgeleitete Aufgaben.", _schema(), RO, "read"),
     "homeatlas_impact": (t_impact, "Was fällt aus oder verliert den Weg zum Internetzugang, wenn dieses Gerät ausfällt?", _schema({"id": {"type": "integer"}}, ["id"]), RO, "read"),
+    "homeatlas_backup_state": (t_backup_state, "Backup-Status aus Proxmox Backup Server und Backrest: letzte Sicherung je System, Probleme, Systeme ohne Sicherung.", _schema(), RO, "read"),
     "homeatlas_networks": (t_networks, "Netze und VLANs mit Subnetz, Gateway und Gerätezahl.", _schema(), RO, "read"),
     "homeatlas_recent_changes": (t_recent_changes, "Letzte Änderungen an Geräten und Verbindungen (roh, mit Vorher/Nachher).",
                                  _schema({"limit": {"type": "integer", "minimum": 1, "maximum": 100}}), RO, "read"),
@@ -262,19 +270,20 @@ def summary():
     p = reports.patchstate()
     t = tasks.listing(now)
     certs = [d for d in t["derived"] if d["key"].startswith("cert:")]
+    bks = [d for d in t["derived"] if d["key"].startswith("bk:") and d["level"] == "bad"]
     offline = [d["name"] for d in devs if d["status"] == "offline"]
     down = [c["name"] for c in checks if c.get("status") == "down"]
     overdue = [x["title"] for x in t["tasks"] if x["state"] == "overdue"]
     problems = [f"{n} ist nicht erreichbar" for n in offline] + [f"Check {n} schlägt fehl" for n in down] + \
         [f"{r['name']}: {x['text']}" for r in p["rows"] for x in r["problems"] if x["level"] == "bad"] + \
-        [f"{c['title']} ({c['detail']})" for c in certs] + [f"Aufgabe überfällig: {x}" for x in overdue]
+        [f"{c['title']} ({c['detail']})" for c in certs] + [f"{b['title']} ({b['detail']})" for b in bks] + [f"Aufgabe überfällig: {x}" for x in overdue]
     warn = any(r["level"] == "warn" for r in p["rows"]) or any(x["state"] == "soon" for x in t["tasks"])
     return {"level": "bad" if problems else "warn" if warn else "ok", "devices": len(devs), "online": sum(d["status"] == "online" for d in devs),
             "offline": len(offline), "checks": len(checks), "checks_down": len(down),
             "hosts_reporting": sum(1 for r in p["rows"] if r["source"] == "melder"), "hosts_need_action": p["counts"]["bad"],
             "updates_pending": sum((r["report"] or {}).get("updates") or 0 for r in p["rows"]),
             "security_updates": sum((r["report"] or {}).get("security") or 0 for r in p["rows"]),
-            "firmware_pending": sum(r["firmware"] for r in p["rows"]), "certs_expiring": len(certs),
+            "firmware_pending": sum(r["firmware"] for r in p["rows"]), "certs_expiring": len(certs), "backups_failing": len(bks),
             "tasks_open": len(t["tasks"]), "tasks_overdue": len(overdue), "problem_count": len(problems), "problems": problems[:15], "updated": now}
 
 
