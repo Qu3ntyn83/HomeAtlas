@@ -307,8 +307,9 @@ const ACT = {
     if (d.kind === 'docker' && x && isLocal(x.ip)) cfg.url = '';   // der Host, auf dem HomeAtlas läuft: Socket statt Netzwerk-API
     integForm({kind: d.kind, device_id: x ? x.id : '', name: x ? x.name : '', config: cfg});
   },
+  integPick: () => integPick(),
   editInteg: d => integForm(S.integrations.find(i => i.id === +d.id)),
-  delInteg: d => { if (confirm('Anbindung löschen? Bereits ausgelesene Geräte bleiben erhalten.')) run(() => api('DELETE', '/api/integrations/' + d.id)); },
+  delInteg: d => { if (confirm('Anbindung löschen? Bereits ausgelesene Geräte bleiben erhalten.')) run(async () => { await api('DELETE', '/api/integrations/' + d.id); closePanel(); }); },
   sync: d => run(async () => { toast('Synchronisiere …'); const r = await api('POST', `/api/integrations/${d.id}/sync`); toast(r.status, r.status.startsWith('Fehler')); }),
   logout: async () => { await fetch('/api/auth/logout', {method: 'POST'}); location.href = '/login'; },
   pwUser: async d => {

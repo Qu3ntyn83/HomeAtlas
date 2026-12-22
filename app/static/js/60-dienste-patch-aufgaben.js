@@ -193,24 +193,60 @@ function taskForm(t) {
     isNew ? '' : `<button class="btn bad" type="button" data-act="taskDel" data-id="${t.id}">Löschen</button>`);
 }
 
+// Anbindungen: nach Art gruppiert, Fehler zuerst, große Gruppen eingeklappt
+const integOpen = new Map();          // was der Nutzer auf- oder zugeklappt hat, bleibt über das Neuzeichnen erhalten
+let integQ = '';
+const KIND_GROUPS = [['Infrastruktur', ['proxmox', 'docker', 'opnsense', 'unifi', 'snmp', 'ipmi']], ['Speicher', ['qnap', 'synology']], ['Smarthome', ['homeassistant']],
+  ['Dienste und Namen', ['pihole', 'caddy', 'cloudflare']], ['Backups', ['pbs', 'backrest']]];
+const integHost = i => { const raw = String((i.config || {}).host || (i.config || {}).url || '').trim(); if (!raw || /^(local|lokal|unix:)/i.test(raw)) return ''; try { return new URL(raw.includes('://') ? raw : 'http://' + raw).hostname.toLowerCase(); } catch (e) { return raw.toLowerCase(); } };
+const devAddrs = d => d ? [d.ip, ...(((d.meta || {}).addrs || []).map(a => a && a.ip))].filter(Boolean) : [];
+// Ein Vorschlag ist erledigt, wenn es die Anbindung für dieses Gerät oder für eine seiner Adressen schon gibt
+const integCovers = (kind, d) => S.integrations.some(i => i.kind === kind && (i.device_id === d.id || (integHost(i) && (integHost(i) === d.ip || integHost(i) === (d.hostname || '').toLowerCase())) ||
+  (d.ip && devAddrs(dev(i.device_id)).includes(d.ip))));
 function renderInteg() {
   const open = [];
   for (const d of S.devices) for (const [n, s] of ((d.meta || {}).suggestions || []).entries())
-    if (s.connector && !S.integrations.some(i => i.kind === s.connector && i.device_id === d.id)) open.push({d, s, n});
-  main.innerHTML = `<div class="page"><div class="bar"><h2>Anbindungen</h2>` +
-    Object.entries(S.kinds).map(([k, v]) => `<button class="btn" data-act="newInteg" data-kind="${k}">+ ${esc(v.label)}</button>`).join('') +
-    `<span class="grow"></span><span class="muted">Sync alle ${esc(S.settings.sync_interval_min)} min</span></div>` +
-    (S.integrations.length ? `<div class="cards">${S.integrations.map(i => { const d = dev(i.device_id); const bad = (i.last_status || '').startsWith('Fehler');
-      return `<div class="box"><div class="rowl" style="border:0;padding:0"><b>${esc(S.kinds[i.kind].label)}</b><span class="muted">${esc(i.name || i.config.host || i.config.url || (i.kind === 'docker' ? 'lokaler Docker' : '') || '')}</span>` +
-        `<span class="dot ${bad ? 'offline' : i.last_sync ? 'online' : ''}" style="margin-left:auto"></span></div>` +
-        `<div class="muted" style="font-size:12.5px;margin:4px 0">${d ? 'Gerät: ' + esc(d.name) + ' · ' : ''}Sync vor ${ago(i.last_sync)}</div>` +
-        `<div style="font-size:13px;${bad ? 'color:#ffb4ae' : ''}">${esc(i.last_status || 'noch nicht synchronisiert')}</div>` +
-        `<div class="acts" style="margin-bottom:0"><button class="btn sm pri" data-act="sync" data-id="${i.id}">Jetzt synchronisieren</button>` +
-        `<button class="btn sm" data-act="editInteg" data-id="${i.id}">Bearbeiten</button><button class="btn sm bad" data-act="delInteg" data-id="${i.id}">Löschen</button></div></div>`; }).join('')}</div>` :
-      '<div class="hint">Anbindungen lesen Systeme regelmäßig aus: Proxmox liefert VMs und Container, Docker die Container je Host, SNMP die Switch-Ports samt LLDP-Nachbarn (daraus werden Kabel), OPNsense die VLANs.</div>') +
-    (open.length ? `<h3 class="faint" style="margin-top:26px">Vorschläge aus dem Scan</h3><div class="cards">${open.map(({d, s, n}) => `<div class="box"><b>${esc(s.title)}</b> für <a href="#" data-act="show" data-id="${d.id}">${esc(d.name)}</a>` +
-      `<div class="muted" style="font-size:12.5px;margin:4px 0 8px">${esc(s.reason)} · liest: ${esc(s.reads)}</div>` +
-      `<button class="btn sm pri" data-act="newInteg" data-kind="${esc(s.connector)}" data-dev="${d.id}" data-sug="${n}">Einrichten</button></div>`).join('')}</div>` : '') + '</div>';
+    if (s.connector && !integCovers(s.connector, d)) open.push({d, s, n});
+  const bad = i => (i.last_status || '').startsWith('Fehler');
+  const label = i => i.name || integHost(i) || (i.kind === 'docker' ? 'lokaler Docker' : '') || S.kinds[i.kind].label;
+  const dupKey = i => i.device_id ? i.kind + ':' + i.device_id : '', dupN = {};
+  for (const i of S.integrations) if (dupKey(i)) dupN[dupKey(i)] = (dupN[dupKey(i)] || 0) + 1;
+  const q = integQ.trim().toLowerCase();
+  const hit = i => !q || [label(i), S.kinds[i.kind].label, (dev(i.device_id) || {}).name, i.last_status, integHost(i)].some(x => String(x || '').toLowerCase().includes(q));
+  const list = S.integrations.filter(hit), errs = list.filter(bad);
+  const row = i => { const d = dev(i.device_id), st = (i.last_status || 'noch nicht abgeglichen').replace(/^ok · /, '');
+    return `<div class="igr${bad(i) ? ' bad' : ''}${i.enabled ? '' : ' off'}"><span class="dot ${bad(i) ? 'offline' : i.last_sync ? 'online' : ''}"></span>` +
+      `<div class="ign"><b>${esc(label(i))}</b>${dupN[dupKey(i)] > 1 ? ' <span class="pill" style="color:var(--warn)" title="Für dieses Gerät gibt es diese Anbindung mehrfach. Eine davon kann weg.">doppelt</span>' : ''}${i.enabled ? '' : ' <span class="pill">aus</span>'}` +
+      `<div class="muted">${d ? `<a href="#" data-act="show" data-id="${d.id}">${esc(d.name)}</a>` : 'kein Gerät zugeordnet'} · ${i.last_sync ? (/^\d/.test(ago(i.last_sync)) ? 'vor ' : '') + ago(i.last_sync) : 'noch nie'}</div></div>` +
+      `<div class="igs" title="${esc(st)}">${esc(st)}</div>` +
+      `<div class="iga"><button class="btn sm" data-act="sync" data-id="${i.id}" title="Jetzt abgleichen" aria-label="${esc(label(i))} jetzt abgleichen">↻</button><button class="btn sm" data-act="editInteg" data-id="${i.id}" aria-label="${esc(label(i))} bearbeiten">✎</button></div></div>`; };
+  const group = k => { const xs = list.filter(i => i.kind === k); if (!xs.length) return '';
+    const nb = xs.filter(bad).length, auto = nb > 0 || xs.length <= 4 || !!q, isOpen = integOpen.has(k) ? integOpen.get(k) : auto;
+    return `<details class="igg" data-kind="${k}"${isOpen ? ' open' : ''}><summary><b>${esc(S.kinds[k].label)}</b><span class="pill">${xs.length}</span>` +
+      `<span class="lv ${nb ? 'bad' : xs.every(i => i.last_sync) ? 'ok' : ''}">${nb ? nb + ' Fehler' : xs.every(i => i.last_sync) ? 'in Ordnung' : 'noch nicht abgeglichen'}</span></summary>${xs.sort((a, b) => bad(b) - bad(a) || label(a).localeCompare(label(b), 'de')).map(row).join('')}</details>`; };
+  // Vorschläge: gleiche Art zusammenfassen
+  const sg = new Map();
+  for (const o of open) { if (!sg.has(o.s.title)) sg.set(o.s.title, []); sg.get(o.s.title).push(o); }
+  const sug = [...sg.entries()].map(([title, xs]) => `<details class="igg"${xs.length <= 2 ? ' open' : ''}><summary><b>${esc(title)}</b><span class="pill">${xs.length}</span><span class="muted" style="font-weight:400">${esc(xs[0].s.reads || '')}</span></summary>` +
+    xs.map(({d, s, n}) => `<div class="igr"><span class="dot"></span><div class="ign"><a href="#" data-act="show" data-id="${d.id}"><b>${esc(d.name)}</b></a><div class="muted">${esc(d.ip || '')}</div></div><div class="igs" title="${esc(s.reason)}">${esc(s.reason)}</div>` +
+      `<div class="iga"><button class="btn sm pri" data-act="newInteg" data-kind="${esc(s.connector)}" data-dev="${d.id}" data-sug="${n}">Einrichten</button></div></div>`).join('') + '</details>').join('');
+  main.innerHTML = `<div class="page"><div class="bar"><h2>Anbindungen</h2><button class="btn pri" data-act="integPick">+ Anbindung</button>` +
+    (S.integrations.length > 8 ? `<input class="inp" id="integq" type="search" placeholder="Suchen …" aria-label="Anbindungen durchsuchen" value="${esc(integQ)}" style="max-width:220px">` : '') +
+    `<span class="grow"></span><span class="muted">${S.integrations.length} Anbindungen · ${errs.length ? `<b class="lv bad">${errs.length} mit Fehler</b>` : 'keine Fehler'} · Abgleich alle ${esc(S.settings.sync_interval_min)} min</span></div>` +
+    (S.integrations.length ? (errs.length ? `<div class="box igerr"><h3 style="margin:0 0 6px">Fehler (${errs.length})</h3>${errs.map(i => `<div class="rowl" style="flex-wrap:wrap;align-items:baseline"><span class="dot offline"></span><b>${esc(S.kinds[i.kind].label)} · ${esc(label(i))}</b>` +
+        `<span style="flex-basis:100%;color:#ffb4ae;font-size:13px">${esc((i.last_status || '').replace(/^Fehler: /, ''))}</span><span class="acts" style="margin:4px 0 0"><button class="btn sm pri" data-act="sync" data-id="${i.id}">Erneut versuchen</button><button class="btn sm" data-act="editInteg" data-id="${i.id}">Bearbeiten</button></span></div>`).join('')}</div>` : '') +
+      (list.length ? KIND_GROUPS.map(([g, ks]) => { const h = ks.filter(k => S.kinds[k]).map(group).join(''); return h ? `<h3 class="faint igh">${g}</h3>${h}` : ''; }).join('') +
+        Object.keys(S.kinds).filter(k => !KIND_GROUPS.some(([, ks]) => ks.includes(k))).map(group).join('') : '<p class="muted">Keine Anbindung passt zur Suche.</p>')
+      : '<div class="hint">Anbindungen lesen Systeme regelmäßig aus: Proxmox liefert VMs und Container, Docker die Container je Host, SNMP die Switch-Ports samt LLDP-Nachbarn (daraus werden Kabel), OPNsense die VLANs.</div>') +
+    (sug ? `<h3 class="faint igh">Vorschläge aus dem Scan (${open.length})</h3>${sug}` : '') + '</div>';
+  main.querySelectorAll('details.igg[data-kind]').forEach(el => el.addEventListener('toggle', () => integOpen.set(el.dataset.kind, el.open)));
+  const qi = $('#integq');
+  if (qi) qi.addEventListener('input', () => { integQ = qi.value; const pos = qi.selectionStart; renderInteg(); const n = $('#integq'); if (n) { n.focus(); n.setSelectionRange(pos, pos); } });
+}
+function integPick() {
+  sel = null;
+  openPanel(`<div class="phead"><h2>Neue Anbindung</h2>${closeBtn}</div>` + [...KIND_GROUPS, ['Weitere', Object.keys(S.kinds).filter(k => !KIND_GROUPS.some(([, ks]) => ks.includes(k)))]].map(([g, ks]) => { const xs = ks.filter(k => S.kinds[k]);
+    return xs.length ? `<h3>${g}</h3>` + xs.map(k => `<button class="igpick" data-act="newInteg" data-kind="${k}"><b>${esc(S.kinds[k].label)}</b><span class="muted">${S.integrations.filter(i => i.kind === k).length || ''}</span></button>`).join('') : ''; }).join(''), 'form');
 }
 const isLocal = ip => !!ip && ((S.local || {}).ips || []).includes(ip);
 function integForm(i) {
@@ -241,7 +277,7 @@ function integForm(i) {
     const id = isNew ? (await api('POST', '/api/integrations', body)).id : (await api('PUT', '/api/integrations/' + i.id, body), i.id);
     const r = await api('POST', `/api/integrations/${id}/sync`);
     setTimeout(() => toast(r.status, r.status.startsWith('Fehler')), 50);
-  }, k.help ? `<div class="hint" style="margin-top:12px;font-size:12.5px">${esc(k.help)}</div>` : '', !!i.device_id && sel === i.device_id);
+  }, (isNew ? '' : `<button class="btn bad" type="button" data-act="delInteg" data-id="${i.id}">Anbindung löschen</button>`) + (k.help ? `<div class="hint" style="margin-top:12px;font-size:12.5px">${esc(k.help)}</div>` : ''), !!i.device_id && sel === i.device_id);
   const pick = $('[name=pick]', panel);
   if (pick) pick.addEventListener('change', () => {
     const c = cands.find(x => x.v === pick.value), f = n => $(`[name=${n}]`, panel);
