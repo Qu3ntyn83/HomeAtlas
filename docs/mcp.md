@@ -31,6 +31,7 @@ Mit einem Schlüssel mit dem Recht **Ändern** kommen dazu:
 | `homeatlas_complete_task` | Aufgabe erledigen |
 | `homeatlas_add_dns_record` | DNS-Eintrag in Pi-hole anlegen |
 | `homeatlas_remove_dns_record` | DNS-Eintrag in Pi-hole löschen |
+| `homeatlas_control` | Container, VM oder LXC starten, stoppen, neu starten (nur mit Steuer-Haken in der Anbindung) |
 | `homeatlas_publish_service` | Dienst anlegen, optional DNS setzen, Caddy-Block liefern |
 
 Die DNS-Werkzeuge brauchen zusätzlich den Schreib-Haken in der Pi-hole-Anbindung. Alle Änderungen an Pi-hole stehen im Protokoll, mit dem Namen des Schlüssels.
