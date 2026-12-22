@@ -127,6 +127,10 @@ def init():
             c.execute("ALTER TABLE devices ADD COLUMN memo_show INTEGER DEFAULT 0")
         if 'role' not in [r[1] for r in c.execute("PRAGMA table_info(users)")]:
             c.execute("ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'admin'")
+        if 'sso' not in [r[1] for r in c.execute("PRAGMA table_info(users)")]:
+            c.execute("ALTER TABLE users ADD COLUMN sso INTEGER NOT NULL DEFAULT 0")     # Konto stammt aus dem Login-Portal
+        if 'via' not in [r[1] for r in c.execute("PRAGMA table_info(sessions)")]:
+            c.execute("ALTER TABLE sessions ADD COLUMN via TEXT")                        # 'sso' bei Anmeldung über das Login-Portal
         c.execute("UPDATE settings SET value='HomeAtlas' WHERE key='title' AND value='LabVis'")   # alter Standardtitel
         for k, v in DEFAULTS.items():
             c.execute("INSERT OR IGNORE INTO settings(key,value) VALUES(?,?)", (k, v))
