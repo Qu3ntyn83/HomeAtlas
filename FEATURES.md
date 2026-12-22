@@ -212,3 +212,11 @@ Daten aus der OPNsense (beim Abgleich der Anbindung), abgeglichen mit der Dokume
 - API-Schlüssel mit dem Recht „Melden“: darf nur Berichte abliefern
 - ausbleibende Meldung ist selbst ein Problem; Benachrichtigung je neuem Problem
 - Listen „Ohne Stand“ und „Melder ohne Gerät“ mit Zuordnung
+
+## Aufgaben und Lage
+
+- **Lage nach Bereich** (Netzwerk, Server, Speicher, Dienste, Smarthome …) auf Dashboard und Aufgabenseite: was ist nicht erreichbar, welche Checks schlagen fehl, wo ist etwas zu tun
+- eigene Aufgaben, einmalig oder wiederkehrend (alle n Tage), optional an einem Gerät; Erledigen rückt wiederkehrende weiter
+- abgeleitete Aufgaben aus Patchstand, Firmware und Zertifikaten, die von selbst verschwinden
+- Benachrichtigung bei überfälligen Aufgaben, Vorschläge für typische Wartungsaufgaben
+- Startseite je Browser wählbar (Topologie, Dashboard, Dienste, Aufgaben, Patchstand, Überwachung)
