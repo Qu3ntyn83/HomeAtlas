@@ -205,6 +205,10 @@ Daten aus der OPNsense (beim Abgleich der Anbindung), abgeglichen mit der Dokume
 - Seite **Dienste** als Kacheln (Startseiten-Ersatz) oder Tabelle: Name, Adresse, Gerät, erreichbar über intern / öffentlich / Proxy, Zertifikatsablauf
 - Quellen, alle nur lesend: Pi-hole v6 (lokale DNS-Einträge, CNAMEs), OPNsense-Overrides, Caddy-Routen, Cloudflare-DNS
 - Dienste entstehen aus Caddy-Routen; der Upstream wird dem Gerät zugeordnet, bei Docker dem Container mit dem veröffentlichten Port
+- **Dienste aus Docker:** Erkennt der Docker-Abgleich eine bekannte Anwendung am Image (Immich, n8n, Paperless-ngx, Jellyfin, Vaultwarden, Sonarr, Radarr, Home Assistant, Grafana und rund 50 weitere), legt er den Dienst von selbst an, mit Icon und der Adresse aus Host-IP und veröffentlichtem Port. Kommt später eine Caddy-Route für denselben Container dazu, bekommt der vorhandene Dienst deren Namen, statt dass ein zweiter entsteht
+- Container, die HomeAtlas nicht kennt, stehen auf der Seite Dienste als Vorschlag („Anlegen“, „Alle anlegen“)
+- **Als Dienst anlegen** im Gerätepanel von Containern, VMs, Servern und NAS: Formular ist mit Name, Icon, Adresse und Gerät vorbelegt
+- Ein gelöschter automatischer Dienst bleibt gelöscht; der nächste Abgleich legt ihn nicht wieder an
 - Prüfung der Kette vom Namen bis zum Dienst, Liste „Auffällig“, Meldung vor Ablauf eines Zertifikats
 
 ## Patchstand
