@@ -1,0 +1,230 @@
+// ------------------------------------------------------------ Anbindungen
+// ------------------------------------------------------------ Dienste und Namen
+let SVC = null, svcGen = 0, svcMode = (() => { try { return localStorage.getItem('homeatlas.svcmode') || 'tiles'; } catch (e) { return 'tiles'; } })();
+const SRCNAME = {pihole: 'Pi-hole', opnsense: 'OPNsense', caddy: 'Caddy', cloudflare: 'Cloudflare'};
+const certTxt = s => s.cert_days == null ? '' : s.cert_days < 0 ? 'abgelaufen' : s.cert_days + ' Tage';
+const certCls = s => s.cert_days == null ? '' : s.cert_days < 14 ? 'bad' : s.cert_days < 30 ? 'warn' : 'ok';
+const svcIcon = s => iconUrl(s.icon || (s.host || s.name || 'globe').split('.')[0].toLowerCase());
+async function renderServices(keep) {
+  const gen = ++svcGen;
+  if (!keep || !SVC) main.innerHTML = '<div class="page"><h2>Dienste</h2><p class="muted">Lade Dienste …</p></div>';
+  try { SVC = await api('GET', '/api/services'); } catch (e) { if (view === 'services') main.innerHTML = `<div class="page"><h2>Dienste</h2><p class="muted">${esc(e.message)}</p></div>`; return; }
+  if (view !== 'services' || gen !== svcGen) return;
+  const o = SVC, src = o.sources, any = Object.values(src).some(Boolean);
+  const names = s => [...s.internal.map(n => `<span class="pill nm in" title="intern über ${SRCNAME[n.source]} → ${esc(n.value)}">intern</span>`),
+    ...s.external.map(n => `<span class="pill nm ex" title="öffentlich bei Cloudflare → ${esc(n.value)}${n.proxied ? ' (über Cloudflare geleitet)' : ''}">öffentlich</span>`),
+    s.route ? `<span class="pill nm px" title="Caddy leitet weiter an ${esc(s.upstreams.join(', ') || '–')}">Proxy</span>` : ''].join('');
+  const dot = s => `<span class="dot ${s.notes.length ? 'warn' : s.status === 'offline' ? 'offline' : s.status === 'online' ? 'online' : ''}" title="${esc(s.notes.join(' ') || (s.status === 'offline' ? 'Das Gerät ist nicht erreichbar' : ''))}"></span>`;
+  const tile = s => `<div class="svc"><a class="svcgo" href="${esc(s.url || '#')}"${s.url ? ' target="_blank" rel="noopener"' : ''}><img src="${svcIcon(s)}" width="34" height="34" alt="">` +
+    `<span><b>${esc(s.name)}</b><small class="muted">${esc(s.host || (s.url || '').replace(/^https?:\/\//, ''))}</small></span></a>` +
+    `<div class="svcft">${dot(s)}<span class="muted">${s.device ? esc(s.device) : 'kein Gerät'}</span><span style="margin-left:auto">${names(s)}</span>${ro() ? '' : `<button class="btn sm" data-act="svcEdit" data-id="${s.id}" aria-label="${esc(s.name)} bearbeiten">✎</button>`}</div></div>`;
+  const row = s => `<tr><td>${dot(s)}</td><td><img src="${svcIcon(s)}" width="18" height="18" alt="" style="vertical-align:-4px;margin-right:6px">${s.url ? `<a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.name)}</a>` : esc(s.name)}<div class="muted mono" style="font-size:11.5px">${esc(s.host || '')}</div></td>` +
+    `<td>${s.device_id ? `<a href="#" data-act="show" data-id="${s.device_id}">${esc(s.device || '')}</a>` : '<span class="muted">–</span>'}<div class="muted mono" style="font-size:11.5px">${esc(s.upstreams.join(', '))}</div></td>` +
+    `<td>${names(s) || '<span class="muted">–</span>'}</td><td>${s.cert_days == null ? '<span class="muted">–</span>' : `<span class="cert ${certCls(s)}" title="${esc(s.cert_issuer || '')}">${certTxt(s)}</span>`}</td>` +
+    `<td>${s.notes.map(n => `<div class="svcnote">${esc(n)}</div>`).join('')}</td><td>${ro() ? '' : `<button class="btn sm" data-act="svcEdit" data-id="${s.id}" aria-label="${esc(s.name)} bearbeiten">✎</button>`}</td></tr>`;
+  const shown = svcMode === 'tiles' ? o.services.filter(s => s.pinned) : o.services;
+  let h = `<div class="page"><div class="bar"><h2>Dienste</h2><div class="seg"><button class="btn sm${svcMode === 'tiles' ? ' on' : ''}" data-act="svcMode" data-m="tiles" aria-pressed="${svcMode === 'tiles'}">Kacheln</button>` +
+    `<button class="btn sm${svcMode === 'table' ? ' on' : ''}" data-act="svcMode" data-m="table" aria-pressed="${svcMode === 'table'}">Tabelle</button></div>` +
+    (ro() ? '' : '<button class="btn pri" data-act="svcPublish">Dienst veröffentlichen</button><button class="btn" data-act="svcNew">+ Dienst</button>' + (o.pihole_write ? '<button class="btn" data-act="nameNew">+ DNS-Eintrag</button>' : '')) + '</div>';
+  if (!any) h += `<div class="hint"><b>Noch keine Quelle angebunden.</b><br>Unter <b>Anbindungen</b> Pi-hole, Caddy oder Cloudflare eintragen. HomeAtlas liest dann, unter welchen Namen deine Dienste erreichbar sind, und prüft, ob die Kette vom Namen bis zum Dienst stimmt. Dienste lassen sich auch von Hand anlegen.</div>`;
+  if (o.findings.length) h += `<div class="box svcfind"><h3 style="margin:0 0 6px">Auffällig (${o.findings.length})</h3>${o.findings.map(f => `<div class="rowl"><span class="dot warn"></span><span>${esc(f)}</span></div>`).join('')}</div>`;
+  if (shown.length) h += svcMode === 'tiles' ? `<div class="svcgrid">${shown.map(tile).join('')}</div>`
+    : `<div class="box" style="overflow-x:auto"><table class="t svct"><thead><tr><th></th><th>Dienst</th><th>Läuft auf</th><th>Erreichbar</th><th>Zertifikat</th><th>Hinweis</th><th></th></tr></thead><tbody>${shown.map(row).join('')}</tbody></table></div>`;
+  else if (any || o.services.length) h += `<p class="muted">${o.services.length ? 'Kein Dienst ist als Kachel markiert. In der Tabelle stehen alle.' : 'Noch keine Dienste. Sie entstehen aus den Caddy-Routen oder von Hand über „+ Dienst“.'}</p>`;
+  if (svcMode === 'table' && o.names.length) h += `<h3 class="faint" style="margin-top:24px">Weitere Namen (${o.names.length})</h3><div class="box" style="overflow-x:auto"><table class="t"><thead><tr><th>Name</th><th>Quelle</th><th>zeigt auf</th><th>Gerät</th><th>Hinweis</th><th></th></tr></thead><tbody>` +
+    o.names.map(n => `<tr><td class="mono">${esc(n.name)}</td><td>${SRCNAME[n.source] || esc(n.source)}</td><td class="mono">${esc(n.rtype === 'CNAME' ? n.value + (n.target !== n.value ? ' → ' + n.target : '') : n.value)}</td>` +
+      `<td>${n.device_id ? `<a href="#" data-act="show" data-id="${n.device_id}">${esc(n.device)}</a>` : '<span class="muted">–</span>'}</td><td>${n.note ? `<div class="svcnote">${esc(n.note)}</div>` : ''}</td><td>${n.source === 'pihole' && o.pihole_write && !ro() ? `<button class="btn sm bad" data-act="nameDel" data-n="${esc(n.name)}" data-t="${n.rtype === 'CNAME' ? 'CNAME' : 'A'}" data-v="${esc(n.value)}" aria-label="${esc(n.name)} in Pi-hole löschen">Löschen</button>` : ''}</td></tr>`).join('') + '</tbody></table></div>';
+  if (any) h += `<p class="muted" style="font-size:12.5px;margin-top:14px">Quellen: ${Object.entries(src).filter(([, v]) => v).map(([k]) => SRCNAME[k]).join(', ')}. „intern“ heißt: der Name ist im eigenen DNS eingetragen. „öffentlich“: er steht bei Cloudflare. „Proxy“: Caddy nimmt ihn an und leitet weiter.</p>`;
+  main.innerHTML = h + '</div>';
+}
+function publishForm() {
+  const o = SVC || {}, devs = S.devices.filter(d => d.type !== 'group' && !PASSIVE.has(d.type)).sort((a, b) => a.name.localeCompare(b.name, 'de'));
+  if (ro()) return;
+  sel = null;
+  openPanel(`<div class="phead"><h2>Dienst veröffentlichen</h2>${closeBtn}</div><p class="muted" style="margin-top:0">Aus Gerät und Port wird ein Dienst mit eigenem Namen. HomeAtlas legt den Dienst an, setzt auf Wunsch den DNS-Eintrag in Pi-hole und gibt dir den Block für das Caddyfile. An Caddy selbst ändert HomeAtlas nichts.</p>` +
+    `<form class="f" id="pubf"><label>Name im Netz<input name="host" placeholder="immich.home.lan" autocomplete="off" required></label>` +
+    `<label>Läuft auf<select name="device_id" required>${devs.map(d => `<option value="${d.id}">${esc(d.name)}${d.ip ? ' · ' + esc(d.ip) : ''}</option>`).join('')}</select></label>` +
+    `<div class="two"><label>Port des Dienstes<input name="port" type="number" min="1" max="65535" placeholder="2283" required></label><label>Anzeigename (optional)<input name="name" autocomplete="off"></label></div>` +
+    `<label class="chk"><input type="checkbox" name="upstream_tls">Der Dienst selbst spricht HTTPS</label>` +
+    (o.pihole_write ? `<label class="chk"><input type="checkbox" name="dns" checked>DNS-Eintrag in Pi-hole anlegen${o.proxy ? ` (zeigt auf den Proxy ${esc(o.proxy)})` : ''}</label>`
+      : `<p class="muted" style="font-size:12.5px">${o.sources && o.sources.pihole ? 'Schreiben ist in der Pi-hole-Anbindung nicht erlaubt, den DNS-Eintrag setzt du selbst.' : 'Kein Pi-hole angebunden, den DNS-Eintrag setzt du selbst.'}</p>`) +
+    `<div class="acts"><button class="btn pri" type="submit">Veröffentlichen</button><button class="btn" type="button" data-act="cancel">Abbrechen</button></div></form><div id="pubout"></div>`, 'form');
+  comboize($('#pubf select'));
+  $('#pubf').addEventListener('submit', async e => {
+    e.preventDefault();
+    const f = e.target, d = {host: f.elements.host.value.trim(), device_id: +f.elements.device_id.value, port: +f.elements.port.value, name: f.elements.name.value.trim(),
+      upstream_tls: f.elements.upstream_tls.checked ? '1' : '', dns: f.elements.dns && f.elements.dns.checked ? '1' : ''};
+    if (d.dns && !confirm(`In Pi-hole einen DNS-Eintrag für ${d.host} anlegen?`)) return;
+    try {
+      const r = await api('POST', '/api/services/publish', d);
+      $('#pubout').innerHTML = `<h3>Ergebnis</h3>${r.steps.map(x => `<div class="rowl" style="align-items:baseline"><span class="dot ${x.ok === true ? 'online' : x.ok === false ? 'offline' : 'warn'}"></span><span>${esc(x.text)}</span></div>`).join('')}` +
+        (r.caddy_block ? `<pre class="cmd" style="margin-top:10px">${esc(r.caddy_block)}</pre><div class="acts"><button class="btn sm" type="button" data-act="ipamCopy" data-v="${esc(r.caddy_block)}">Block kopieren</button></div>` : '');
+      f.querySelector('button[type=submit]').disabled = true;
+      await load(true); panelMode = 'publish'; renderServices(true);
+    } catch (x) { toast(x.message, true); }
+  });
+}
+function svcForm(s) {
+  const isNew = !s.id;
+  openForm(isNew ? 'Neuer Dienst' : esc(s.name), [['name', 'Name'], ['host', 'Name im Netz (FQDN)', 'text', 'immich.home.lan'], ['url', 'Adresse zum Öffnen', 'text', 'https://…'],
+    ['device_id', 'Läuft auf', 'select', [['', '– unbekannt –'], ...S.devices.filter(d => d.type !== 'group' && !PASSIVE.has(d.type)).sort((a, b) => a.name.localeCompare(b.name, 'de')).map(d => [d.id, d.name])]],
+    ['icon', 'Icon (Name aus dashboard-icons)', 'text', 'immich'], ['note', 'Notiz', 'area'], ['pinned', 'Als Kachel auf der Dienste-Seite zeigen', 'check']],
+    isNew ? {pinned: 1} : s, async d => { await api(isNew ? 'POST' : 'PUT', '/api/services' + (isNew ? '' : '/' + s.id), d); await load(true); renderServices(true); },
+    isNew ? '' : `<button class="btn bad" type="button" data-act="svcDel" data-id="${s.id}" data-name="${esc(s.name)}">Löschen</button>`);
+}
+
+// ------------------------------------------------------------ Patchstand
+let PATCH = null, patchGen = 0, patchPk = null;
+async function renderPatch(keep) {
+  const gen = ++patchGen;
+  if (!keep || !PATCH) main.innerHTML = '<div class="page"><h2>Patchstand</h2><p class="muted">Lade …</p></div>';
+  try { PATCH = await api('GET', '/api/patchstate'); } catch (e) { if (view === 'patch') main.innerHTML = `<div class="page"><h2>Patchstand</h2><p class="muted">${esc(e.message)}</p></div>`; return; }
+  if (view !== 'patch' || gen !== patchGen) return;
+  const p = PATCH, since = t => { const s = p.now - t; return s < 5400 ? Math.max(1, Math.round(s / 60)) + ' min' : s < 172800 ? Math.round(s / 3600) + ' h' : Math.round(s / 86400) + ' Tagen'; };
+  const upd = r => { const x = r.report; if (!x) return r.firmware ? `<b class="lv warn">${r.firmware} ${r.firmware === 1 ? 'Update' : 'Updates'}</b>` : '<span class="lv ok">aktuell</span>';
+    if (x.updates == null) return '<span class="muted">unbekannt</span>';
+    return x.updates ? `<b class="lv ${x.security ? 'bad' : 'warn'}">${x.updates}</b>${x.security ? ` <span class="lv bad">davon ${x.security} Sicherheit</span>` : ''}` : '<span class="lv ok">aktuell</span>'; };
+  const disk = r => { const ds = ((r.report || {}).disks || []).slice().sort((a, b) => b.used_pct - a.used_pct); if (!ds.length) return '<span class="muted">–</span>';
+    return `<span class="lv ${ds[0].used_pct >= 92 ? 'bad' : ds[0].used_pct >= 85 ? 'warn' : ''}" title="${esc(ds.map(d => d.mount + ' ' + d.used_pct + ' %').join(' · '))}">${ds[0].used_pct} %</span> <span class="muted mono" style="font-size:11.5px">${esc(ds[0].mount)}</span>`; };
+  const row = r => `<tr><td><span class="dot ${r.level === 'bad' ? 'offline' : r.level === 'warn' ? 'warn' : 'online'}"></span></td>` +
+    `<td><a href="#" data-act="show" data-id="${r.id}">${esc(r.name)}</a><div class="muted" style="font-size:11.5px">${esc(r.os || TYPES[r.type] || '')}</div></td>` +
+    `<td>${upd(r)}${r.report && r.report.updates ? ` <button class="btn sm" data-act="patchPk" data-id="${r.id}">Liste</button>` : ''}</td>` +
+    `<td>${r.report ? (r.report.reboot ? '<span class="lv warn">steht aus</span>' : '<span class="muted">nein</span>') : '<span class="muted">–</span>'}</td><td>${disk(r)}</td>` +
+    `<td>${r.problems.filter(x => !/^(security|updates|reboot|disk:)/.test(x.key)).map(x => `<div class="svcnote${x.level === 'bad' ? ' bad' : ''}">${esc(x.text)}</div>`).join('')}</td>` +
+    `<td class="muted" style="white-space:nowrap">${r.report ? 'vor ' + since(r.report.received) : 'Anbindung'}</td></tr>`;
+  const base = location.origin;
+  let h = `<div class="page"><div class="bar"><h2>Patchstand</h2><button class="btn" data-act="patchRefresh">Aktualisieren</button></div>` +
+    `<div class="ins-grid">${[['Handlungsbedarf', p.counts.bad, 'bad'], ['Hinweise', p.counts.warn, 'warn'], ['In Ordnung', p.counts.ok, 'ok'], ['Ohne Stand', p.unknown.length, '']].map(([l, v, c]) => `<div class="ins-card"><span class="muted">${l}</span><strong class="lv ${v ? c : ''}">${v}</strong></div>`).join('')}</div>`;
+  if (p.rows.length) h += `<div class="box" style="overflow-x:auto"><table class="t svct"><thead><tr><th></th><th>Gerät</th><th>Updates</th><th>Neustart</th><th>Platte</th><th>Sonstiges</th><th>Stand</th></tr></thead><tbody>${p.rows.map(row).join('')}</tbody></table></div>`;
+  if (p.orphans.length) h += `<h3 class="faint" style="margin-top:24px">Melder ohne Gerät (${p.orphans.length})</h3><div class="box">${p.orphans.map(o => `<div class="rowl" style="flex-wrap:wrap"><b>${esc(o.host)}</b><span class="mono muted">${esc((o.ips || []).join(', '))}</span><span class="muted">vor ${since(o.received)}</span>` +
+    (ro() ? '' : `<span style="margin-left:auto;display:flex;gap:6px"><button class="btn sm pri" data-act="patchAssign" data-id="${o.id}" data-host="${esc(o.host)}">Gerät zuordnen</button><button class="btn sm" data-act="patchDrop" data-id="${o.id}" data-host="${esc(o.host)}">Verwerfen</button></span>`) + '</div>').join('')}` +
+    `<p class="muted" style="font-size:12.5px;margin:10px 0 0">Diese Rechner melden sich, HomeAtlas kennt aber kein Gerät mit ihrer Adresse oder ihrem Namen.</p></div>`;
+  if (p.unknown.length) h += `<h3 class="faint" style="margin-top:24px">Ohne Stand (${p.unknown.length})</h3><div class="box"><div class="ins-devs">${p.unknown.map(u => `<a href="#" class="ins-dev" data-act="show" data-id="${u.id}">${esc(u.name)}<span class="muted">${esc(TYPES[u.type] || '')}</span></a>`).join('')}</div>` +
+    `<p class="muted" style="font-size:12.5px;margin:10px 0 0">Server, virtuelle Maschinen, NAS und Rechner, von denen HomeAtlas keinen Patchstand kennt. Dort den Melder einrichten.</p></div>`;
+  h += `<h3 class="faint" style="margin-top:24px">Melder einrichten</h3><div class="box"><p style="margin:0 0 8px">Ein kleines Skript auf dem Rechner schickt einmal am Tag seinen Stand an HomeAtlas. HomeAtlas greift dafür nicht selbst auf den Rechner zu.</p>` +
+    `<ol class="steps"><li>Unter <b>System → API-Schlüssel</b> einen Schlüssel mit dem Recht <b>Melden</b> erzeugen.</li>` +
+    `<li><b>Linux</b> (Debian, Ubuntu, Proxmox, RHEL, openSUSE, Alpine), als root:<pre class="cmd">curl -fsSO ${esc(base)}/static/report/homeatlas-report.sh\nsh homeatlas-report.sh --install ${esc(base)} ha_DEIN_SCHLUESSEL</pre></li>` +
+    `<li><b>Windows</b>, PowerShell als Administrator:<pre class="cmd">Invoke-WebRequest ${esc(base)}/static/report/HomeAtlas.SendReport.v1.ps1 -OutFile C:\\ProgramData\\HomeAtlas.SendReport.v1.ps1\ncd C:\\ProgramData\n.\\HomeAtlas.SendReport.v1.ps1 -SaveToken\n.\\HomeAtlas.SendReport.v1.ps1 -Install -Url ${esc(base)}</pre></li></ol>` +
+    `<p class="muted" style="font-size:12.5px;margin:8px 0 0">Der Schlüssel darf nur Meldungen abliefern. Bleibt eine Meldung länger als zwei Tage aus, gilt das selbst als Problem. Firmware von UniFi, OPNsense, Proxmox, Synology und Home Assistant kommt weiter über die Anbindungen.</p></div>`;
+  main.innerHTML = h + '</div>';
+}
+async function patchPackages(id) {
+  const d = dev(id); if (!d) return;
+  try {
+    const r = (await api('GET', '/api/reports')).reports.find(x => x.device_id === id), pk = ((r && r.data && r.data.updates) || {}).packages || [];
+    sel = null;
+    openPanel(`${closeBtn}<h2>${esc(d.name)}: offene Updates</h2><p class="muted">${pk.length} Pakete${pk.length >= 200 ? ' (nur die ersten 200)' : ''}, Sicherheitsupdates zuerst.</p>` +
+      pk.slice().sort((a, b) => (b.security - a.security) || a.name.localeCompare(b.name)).map(x => `<div class="rowl" style="flex-wrap:wrap"><span class="dot ${x.security ? 'offline' : ''}"></span><b style="overflow-wrap:anywhere">${esc(x.name)}</b><span class="mono muted" style="margin-left:auto;font-size:12px">${esc([x.from, x.to].filter(Boolean).join(' → '))}</span></div>`).join(''), 'patch');
+  } catch (e) { toast(e.message, true); }
+}
+
+// ------------------------------------------------------------ Aufgaben und Lage
+let TASKS = null, taskGen = 0, taskDone = false;
+const TASK_PRESETS = [['Wiederherstellung einer Sicherung testen', 90], ['Zugangsdaten-Schlüssel und Export sicher ablegen', 180], ['USV: Batterie und Laufzeit prüfen', 180],
+  ['Firewall-Regeln und Portfreigaben durchsehen', 180], ['Staubfilter und Lüfter im Rack reinigen', 90], ['Nicht mehr genutzte Konten und API-Schlüssel entfernen', 180], ['Dokumentation mit der Wirklichkeit abgleichen', 90]];
+const dueTxt = (t, now) => { if (!t.due) return 'ohne Termin'; const d = Math.round((t.due - now) / 86400); return d < -1 ? `seit ${-d} Tagen fällig` : d < 0 ? 'seit gestern fällig' : d === 0 ? 'heute fällig' : d === 1 ? 'morgen fällig' : `in ${d} Tagen`; };
+function lageHtml(l) {
+  if (!l || !l.areas.length) return '';
+  const item = (cls, html) => `<div class="lgi"><span class="dot ${cls}"></span><span>${html}</span></div>`;
+  return `<div class="lage">${l.areas.map(a => {
+    const lines = [...a.offline.slice(0, 4).map(d => item('offline', `<a href="#" data-act="show" data-id="${d.id}">${esc(d.name)}</a> ist nicht erreichbar`)),
+      a.offline.length > 4 ? item('offline', `${a.offline.length - 4} weitere nicht erreichbar`) : '',
+      a.checks.length ? item('offline', `<a href="#" data-act="goView" data-v="monitor">${a.checks.length} ${a.checks.length === 1 ? 'Check schlägt' : 'Checks schlagen'} fehl</a>`) : '',
+      ...a.todo.slice(0, 3).map(t => item(t.level === 'bad' ? 'offline' : 'warn', `<a href="#" data-act="goView" data-v="${t.view}">${esc(t.title)}</a>`)),
+      a.todo.length > 3 ? item('warn', `<a href="#" data-act="goView" data-v="tasks">${a.todo.length - 3} weitere Punkte</a>`) : '',
+      ...a.tasks.slice(0, 2).map(t => item(t.state === 'overdue' ? 'offline' : 'warn', `<a href="#" data-act="goView" data-v="tasks">${esc(t.title)}</a>`))].filter(Boolean);
+    return `<section class="lg ${a.level}"><h3><span class="dot ${a.level === 'bad' ? 'offline' : a.level === 'warn' ? 'warn' : 'online'}"></span>${esc(a.label)}<span class="muted">${a.devices} ${a.devices === 1 ? 'Gerät' : 'Geräte'}</span></h3>` +
+      (lines.join('') || '<div class="lgi muted">Alles in Ordnung.</div>') + '</section>'; }).join('')}</div>`;
+}
+async function renderTasks(keep) {
+  const gen = ++taskGen;
+  if (!keep || !TASKS) main.innerHTML = '<div class="page"><h2>Aufgaben</h2><p class="muted">Lade …</p></div>';
+  let lage;
+  try { [TASKS, lage] = await Promise.all([api('GET', '/api/tasks'), api('GET', '/api/lage')]); } catch (e) { if (view === 'tasks') main.innerHTML = `<div class="page"><h2>Aufgaben</h2><p class="muted">${esc(e.message)}</p></div>`; return; }
+  if (view !== 'tasks' || gen !== taskGen) return;
+  const T = TASKS, w = !ro();
+  const row = t => `<div class="rowl task ${t.state}"><button class="tick" data-act="taskDone" data-id="${t.id}" aria-label="${esc(t.title)} erledigen" title="Erledigt"${w ? '' : ' disabled'}></button>` +
+    `<div style="flex:1;min-width:0"><b>${esc(t.title)}</b><div class="muted" style="font-size:12.5px">${[`<span class="lv ${t.state === 'overdue' ? 'bad' : t.state === 'soon' ? 'warn' : ''}">${dueTxt(t, T.now)}</span>`,
+      t.every_days ? `alle ${t.every_days} Tage` : '', t.device ? `<a href="#" data-act="show" data-id="${t.device_id}">${esc(t.device)}</a>` : '', t.last_done ? `zuletzt ${stamp(t.last_done)}${t.last_by ? ' von ' + esc(t.last_by) : ''}` : ''].filter(Boolean).join(' · ')}</div>` +
+    (t.note ? `<div style="font-size:12.5px;white-space:pre-wrap">${esc(t.note)}</div>` : '') + `</div>${w ? `<button class="btn sm" data-act="taskEdit" data-id="${t.id}" aria-label="${esc(t.title)} bearbeiten">✎</button>` : ''}</div>`;
+  const have = new Set(T.tasks.map(t => t.title)), presets = TASK_PRESETS.filter(([n]) => !have.has(n));
+  let h = `<div class="page" style="max-width:1100px"><div class="bar"><h2>Aufgaben</h2>${w ? '<button class="btn pri" data-act="taskNew">+ Aufgabe</button>' : ''}</div>` +
+    `<h3 class="faint" style="margin-top:0">Lage nach Bereich</h3>${lageHtml(lage) || '<p class="muted">Noch keine Geräte.</p>'}` +
+    `<h3 class="faint" style="margin-top:24px">Eigene Aufgaben (${T.tasks.length})</h3><div class="box">${T.tasks.map(row).join('') || '<p class="muted" style="margin:0">Keine offenen Aufgaben.</p>'}</div>`;
+  if (w && presets.length) h += `<p class="muted" style="font-size:12.5px;margin:10px 0 0">Vorschläge für wiederkehrende Aufgaben: ${presets.map(([n, d]) => `<button class="btn sm" data-act="taskPreset" data-n="${esc(n)}" data-d="${d}" style="margin:2px">+ ${esc(n)} (alle ${d} Tage)</button>`).join('')}</p>`;
+  h += `<h3 class="faint" style="margin-top:24px">Aus dem Zustand (${T.derived.length})</h3><div class="box">${T.derived.map(t => `<div class="rowl" style="flex-wrap:wrap"><span class="dot ${t.level === 'bad' ? 'offline' : 'warn'}"></span>` +
+    `<a href="#" data-act="goView" data-v="${t.view}"><b>${esc(t.title)}</b></a><span class="muted">${esc(t.detail || '')}</span>${t.device_id ? `<a href="#" style="margin-left:auto" data-act="show" data-id="${t.device_id}">Gerät</a>` : ''}</div>`).join('') || '<p class="muted" style="margin:0">Nichts zu tun.</p>'}` +
+    `<p class="muted" style="font-size:12.5px;margin:10px 0 0">Diese Punkte liest HomeAtlas aus Patchstand, Firmware und Zertifikaten. Sie verschwinden von selbst, sobald die Ursache behoben ist.</p></div>`;
+  if (T.done.length) h += `<p style="margin-top:14px"><button class="btn sm" data-act="taskDoneShow">${taskDone ? 'Erledigte ausblenden' : `Erledigte zeigen (${T.done.length})`}</button></p>` +
+    (taskDone ? `<div class="box">${T.done.map(t => `<div class="rowl"><span class="muted" style="text-decoration:line-through">${esc(t.title)}</span><span class="muted" style="margin-left:auto;font-size:12px">${stamp(t.done_at)}${t.last_by ? ' · ' + esc(t.last_by) : ''}</span>${w ? `<button class="btn sm" data-act="taskUndo" data-id="${t.id}">Wieder öffnen</button>` : ''}</div>`).join('')}</div>` : '');
+  main.innerHTML = h + '</div>';
+}
+function taskForm(t) {
+  const isNew = !t.id, iso = t.due ? new Date(t.due * 1000 - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10) : '';
+  openForm(isNew ? 'Neue Aufgabe' : 'Aufgabe', [['title', 'Was ist zu tun?'], [['due', 'Fällig am', 'date'], ['every_days', 'Wiederholen alle … Tage (leer = einmalig)', 'number']],
+    ['device_id', 'Gehört zu Gerät', 'select', [['', '– keinem –'], ...S.devices.filter(d => d.type !== 'group' && !PASSIVE.has(d.type)).sort((a, b) => a.name.localeCompare(b.name, 'de')).map(d => [d.id, d.name])]],
+    ['area', 'Bereich (leer = wie das Gerät)', 'select', [['', '– automatisch –'], ...Object.entries(TASKS ? TASKS.areas : {})]], ['note', 'Notiz', 'area']],
+    {...t, due: iso, every_days: t.every_days || ''}, async d => { await api(isNew ? 'POST' : 'PUT', '/api/tasks' + (isNew ? '' : '/' + t.id), d); renderTasks(true); },
+    isNew ? '' : `<button class="btn bad" type="button" data-act="taskDel" data-id="${t.id}">Löschen</button>`);
+}
+
+function renderInteg() {
+  const open = [];
+  for (const d of S.devices) for (const [n, s] of ((d.meta || {}).suggestions || []).entries())
+    if (s.connector && !S.integrations.some(i => i.kind === s.connector && i.device_id === d.id)) open.push({d, s, n});
+  main.innerHTML = `<div class="page"><div class="bar"><h2>Anbindungen</h2>` +
+    Object.entries(S.kinds).map(([k, v]) => `<button class="btn" data-act="newInteg" data-kind="${k}">+ ${esc(v.label)}</button>`).join('') +
+    `<span class="grow"></span><span class="muted">Sync alle ${esc(S.settings.sync_interval_min)} min</span></div>` +
+    (S.integrations.length ? `<div class="cards">${S.integrations.map(i => { const d = dev(i.device_id); const bad = (i.last_status || '').startsWith('Fehler');
+      return `<div class="box"><div class="rowl" style="border:0;padding:0"><b>${esc(S.kinds[i.kind].label)}</b><span class="muted">${esc(i.name || i.config.host || i.config.url || (i.kind === 'docker' ? 'lokaler Docker' : '') || '')}</span>` +
+        `<span class="dot ${bad ? 'offline' : i.last_sync ? 'online' : ''}" style="margin-left:auto"></span></div>` +
+        `<div class="muted" style="font-size:12.5px;margin:4px 0">${d ? 'Gerät: ' + esc(d.name) + ' · ' : ''}Sync vor ${ago(i.last_sync)}</div>` +
+        `<div style="font-size:13px;${bad ? 'color:#ffb4ae' : ''}">${esc(i.last_status || 'noch nicht synchronisiert')}</div>` +
+        `<div class="acts" style="margin-bottom:0"><button class="btn sm pri" data-act="sync" data-id="${i.id}">Jetzt synchronisieren</button>` +
+        `<button class="btn sm" data-act="editInteg" data-id="${i.id}">Bearbeiten</button><button class="btn sm bad" data-act="delInteg" data-id="${i.id}">Löschen</button></div></div>`; }).join('')}</div>` :
+      '<div class="hint">Anbindungen lesen Systeme regelmäßig aus: Proxmox liefert VMs und Container, Docker die Container je Host, SNMP die Switch-Ports samt LLDP-Nachbarn (daraus werden Kabel), OPNsense die VLANs.</div>') +
+    (open.length ? `<h3 class="faint" style="margin-top:26px">Vorschläge aus dem Scan</h3><div class="cards">${open.map(({d, s, n}) => `<div class="box"><b>${esc(s.title)}</b> für <a href="#" data-act="show" data-id="${d.id}">${esc(d.name)}</a>` +
+      `<div class="muted" style="font-size:12.5px;margin:4px 0 8px">${esc(s.reason)} · liest: ${esc(s.reads)}</div>` +
+      `<button class="btn sm pri" data-act="newInteg" data-kind="${esc(s.connector)}" data-dev="${d.id}" data-sug="${n}">Einrichten</button></div>`).join('')}</div>` : '') + '</div>';
+}
+const isLocal = ip => !!ip && ((S.local || {}).ips || []).includes(ip);
+function integForm(i) {
+  const isNew = !i.id, k = S.kinds[i.kind];
+  // Auswahl: dokumentierte Geräte und Funde aus dem Scan; passende (laut Erkennung) zuerst
+  const fits = sug => (sug || []).some(x => x.connector === i.kind);
+  const hostOf = sug => ((sug || []).find(x => x.connector === i.kind) || {config: {}}).config.host;   // Adresse laut Scan, mit dem erkannten Port
+  const cands = [
+    ...S.devices.filter(d => d.ip && !['app', 'service'].includes(d.type)).map(d => ({v: 'd:' + d.id, ip: d.ip, name: d.name, fit: fits((d.meta || {}).suggestions), host: hostOf((d.meta || {}).suggestions), label: `${d.name} · ${d.ip}`})),
+    ...S.discoveries.filter(f => f.state === 'pending').map(f => ({v: 'f:' + f.id, ip: f.ip, name: (f.hostname || '').split('.')[0] || f.ip, fit: fits((f.guess || {}).suggestions), host: hostOf((f.guess || {}).suggestions),
+      label: `Fund: ${f.ip}${f.hostname ? ' · ' + f.hostname : ''}${f.vendor ? ' · ' + f.vendor : ''}`})),
+  ].sort((a, b) => b.fit - a.fit || a.label.localeCompare(b.label));
+  const pickOpts = [['', '– von Hand eintragen –'], ...cands.map(c => [c.v, (c.fit ? '★ ' : '') + c.label])];
+  const fields = [...(isNew && cands.length ? [['pick', `Gerät oder Fund auswählen (★ = ${esc(k.label)} erkannt)`, 'select', pickOpts]] : []),
+    ['name', 'Bezeichnung'], ...k.fields.map(([key, label, ph, type]) => ['c_' + key, label, type || 'text', ph]),
+    ['device_id', 'Gehört zu Gerät', 'select', devOpts()], ['enabled', 'Automatisch synchronisieren', 'check']];
+  const val = {name: i.name, device_id: i.device_id, enabled: i.enabled ?? 1, pick: i.device_id ? 'd:' + i.device_id : ''};
+  const avail = (i.config || {})._available;   // Home Assistant: nach dem ersten Abruf die Integrationen zur Auswahl
+  if (avail) {
+    fields.splice(fields.length - 2, 0, ['c_integrations', 'Integrationen übernehmen (Mehrfachauswahl)', 'multi', Object.entries(avail).map(([n, cnt]) => [n, `${n} (${cnt})`])]);
+    val.c_integrations = (i.config || {}).integrations || [];
+  }
+  for (const [key, , ph] of k.fields) val['c_' + key] = (i.config || {})[key] ?? ph ?? '';
+  openForm((isNew ? 'Neu: ' : '') + esc(k.label), fields, val, async data => {
+    const body = {kind: i.kind, name: data.name, device_id: data.device_id, enabled: data.enabled, config: {}};
+    for (const key in data) if (key.startsWith('c_')) body.config[key.slice(2)] = data[key];
+    if ((data.pick || '').startsWith('f:')) body.device_id = (await api('POST', `/api/discoveries/${data.pick.slice(2)}/approve`)).ids[0];   // Fund wird dabei übernommen
+    const id = isNew ? (await api('POST', '/api/integrations', body)).id : (await api('PUT', '/api/integrations/' + i.id, body), i.id);
+    const r = await api('POST', `/api/integrations/${id}/sync`);
+    setTimeout(() => toast(r.status, r.status.startsWith('Fehler')), 50);
+  }, k.help ? `<div class="hint" style="margin-top:12px;font-size:12.5px">${esc(k.help)}</div>` : '', !!i.device_id && sel === i.device_id);
+  const pick = $('[name=pick]', panel);
+  if (pick) pick.addEventListener('change', () => {
+    const c = cands.find(x => x.v === pick.value), f = n => $(`[name=${n}]`, panel);
+    if (!c) return;
+    if (f('c_host')) f('c_host').value = i.kind === 'homeassistant' ? c.host || `http://${c.ip}:8123` : c.ip;
+    if (f('c_url')) f('c_url').value = isLocal(c.ip) ? '' : `http://${c.ip}:2375`;   // HomeAtlas-Host selbst: über den Docker-Socket
+    if (!f('name').value || f('name').dataset.auto) { f('name').value = c.name; f('name').dataset.auto = '1'; }
+    f('device_id').value = c.v.startsWith('d:') ? c.v.slice(2) : '';
+  });
+}
+
