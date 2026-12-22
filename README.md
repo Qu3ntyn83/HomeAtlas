@@ -356,6 +356,22 @@ Die Idee kombiniert drei Projekte:
 
 Der Code ist eigenständig geschrieben (FastAPI + SQLite, Oberfläche ohne Build-Schritt).
 
+## Aufbau der Oberfläche
+
+Die Oberfläche besteht aus ES-Modulen unter `app/static/js/`, ohne Build-Schritt. `index.html` lädt `start.js`, das alle anderen in fester Reihenfolge importiert.
+
+| Modul | Inhalt |
+| --- | --- |
+| `zustand.js` | gemeinsamer Zustand (`ui`), Rückrufe an später geladene Module (`hook`), Aktionsliste (`ACT`) |
+| `kern.js` | Konstanten, Laden der Daten, Ansichtswechsel, Helfer |
+| `topologie.js`, `panel.js`, `racks-netze-funde.js`, `ueberwachung.js`, `dienste-patch-aufgaben.js`, `dashboard.js`, `system.js`, `isp-typen.js`, `ipam.js`, `navlinks.js` | je eine Ansicht oder ein Bereich |
+| `aktionen.js` | alles, was ein Klick auf `data-act` auslöst |
+| `start.js` | Ereignisse verdrahten, Anwendung laden |
+
+Ein Modul importiert nur aus Modulen, die vor ihm stehen. Braucht ein früheres Modul eine Funktion aus einem späteren (der Kern ruft die Ansichten auf), läuft das über `hook`. In der Browser-Konsole gibt `HA` Zugriff auf Zustand und Aktionen.
+
+Tests: `pytest tests/` für den Server, `pytest tests_ui -c tests_ui/pytest.ini` für die Oberfläche im Browser (braucht `playwright install chromium`).
+
 ## Lizenz und Dank
 
 [MIT](LICENSE). Fremde Icons und Schriften mit ihren Lizenzen stehen in [THIRD_PARTY.md](THIRD_PARTY.md).

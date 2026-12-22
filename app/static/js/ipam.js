@@ -1,5 +1,9 @@
+// HomeAtlas – IPAM und DNS.
+import {hook, ui} from './zustand.js';
+import {$, S, ago, api, dev, esc, int2ip, ip2int, main, ro, toast} from './kern.js';
+import {closeBtn, openPanel} from './panel.js';
 // ------------------------------------------------------------ IPAM & DNS (Daten aus der OPNsense, Abgleich mit der Dokumentation)
-let IPAM = null, ipamAt = 0, ipamLoading = false, ipamErr = '', ipamTab = 'addr', ipamNet = null, ipamDnsFilter = 'all', ipamCellIp = null;
+let IPAM = null; let ipamAt = 0; let ipamLoading = false; let ipamErr = ''; ui.ipamTab = 'addr'; ui.ipamNet = null; ui.ipamDnsFilter = 'all'; ui.ipamCellIp = null;
 const ipamPick = new Set(), ipamNames = {};
 const ipamCan = () => !ro() && IPAM && IPAM.write;
 async function loadIpam(refresh) {
@@ -10,13 +14,13 @@ async function loadIpam(refresh) {
     if (refresh && IPAM.sync_status) toast(IPAM.sync_status, IPAM.sync_status.startsWith('Fehler'));
   } catch (e) { ipamErr = e.message; if (refresh) toast(e.message, true); }
   ipamLoading = false;
-  if (view === 'ipam') { renderIpam(true); if (panelMode === 'ipam' && ipamCellIp) ipamCellPanel(ipamCellIp); }
+  if (ui.view === 'ipam') { renderIpam(true); if (ui.panelMode === 'ipam' && ui.ipamCellIp) ipamCellPanel(ui.ipamCellIp); }
 }
 async function ipamWrite(url, body, msg) {
   try { IPAM = await api('POST', url, body); ipamAt = Date.now(); toast(msg); }
   catch (e) { toast(e.message, true); return false; }
   renderIpam(true);
-  if (panelMode === 'ipam' && ipamCellIp) ipamCellPanel(ipamCellIp);
+  if (ui.panelMode === 'ipam' && ui.ipamCellIp) ipamCellPanel(ui.ipamCellIp);
   return true;
 }
 const ipamCell = ip => { for (const s of IPAM.subnets) { const c = s.cells.find(x => x.ip === ip); if (c) return [s, c]; } return [IPAM.subnets.find(s => ip2int(ip) - ip2int(s.first) >= 0 && ip2int(ip) - ip2int(s.first) < s.size), null]; };
@@ -41,26 +45,26 @@ function renderIpam(force) {
       `Richte dafür zuerst die Anbindung ein.${ro() ? '' : ' <button class="btn pri" data-act="newInteg" data-kind="opnsense" style="margin-left:8px">OPNsense anbinden</button>'}</div></div>`;
     return;
   }
-  if (ipamNet !== 'all' && !I.subnets.some(s => s.vlan_id === ipamNet)) ipamNet = 'all';
+  if (ui.ipamNet !== 'all' && !I.subnets.some(s => s.vlan_id === ui.ipamNet)) ui.ipamNet = 'all';
   renderIpamNav();
   const svc = (k, label, extra) => I.services[k] ? `<span class="pill ${I.services[k] === 'running' ? 'on' : ''}" title="${esc(label)}: ${esc(I.services[k])}"><i></i>${label}${extra ? ' · ' + extra : ''}</span>` : '';
   const hints = I.records.filter(r => ['moved', 'orphan', 'dup'].includes(r.status)).length;
   let h = `<div class="page ipam"><div class="ihead"><div><h2>IPAM &amp; DNS</h2><div class="muted isrc">OPNsense „${esc(I.source.name)}“ · Stand ${I.fetched ? ago(I.fetched) : 'noch nie gelesen'}` +
     `${I.write ? ' · <span class="wr">Schreiben erlaubt</span>' : ' · nur lesen'}</div></div><div class="iact"><div class="seg">` +
-    `<button class="btn${ipamTab === 'addr' ? ' on' : ''}" data-act="ipamTab" data-t="addr">Adressen</button>` +
-    `<button class="btn${ipamTab === 'dns' ? ' on' : ''}" data-act="ipamTab" data-t="dns">DNS${hints + I.missing.length ? ` <span class="cnt">${hints + I.missing.length}</span>` : ''}</button></div>` +
+    `<button class="btn${ui.ipamTab === 'addr' ? ' on' : ''}" data-act="ipamTab" data-t="addr">Adressen</button>` +
+    `<button class="btn${ui.ipamTab === 'dns' ? ' on' : ''}" data-act="ipamTab" data-t="dns">DNS${hints + I.missing.length ? ` <span class="cnt">${hints + I.missing.length}</span>` : ''}</button></div>` +
     `<button class="btn" data-act="ipamRefresh"${ipamLoading ? ' disabled' : ''}>${ipamLoading ? 'Lese …' : 'Neu einlesen'}</button></div></div>`;
   h += '<div class="isvc">' + svc('unbound', 'Unbound', I.dns_target === 'unbound' ? I.counts.dns + ' Einträge' : '') + svc('dnsmasq', 'Dnsmasq', '') + svc('kea', 'Kea DHCP', '') +
     `<span class="pill">${I.counts.reservations} Reservierungen</span><span class="pill">${I.counts.leases} Leases</span><span class="pill">ARP ${I.counts.arp}</span>` +
     Object.entries(I.errors).map(([k, v]) => `<span class="pill err" title="${esc(v)}">⚠ ${esc(k)}</span>`).join('') + '</div>';
   if (!I.write && !ro()) h += `<div class="hint ro">Nur lesen. Zum Anlegen und Ändern von DNS-Einträgen und Reservierungen in der <a href="#" data-act="editInteg" data-id="${I.source.id}">OPNsense-Anbindung</a> den Haken „Änderungen … erlauben“ setzen.</div>`;
-  h += ipamNetBar(I) + (ipamTab === 'dns' ? ipamDnsHtml(I) : ipamNet === 'all' ? ipamOverviewHtml(I) : ipamAddrHtml(I));
+  h += ipamNetBar(I) + (ui.ipamTab === 'dns' ? ipamDnsHtml(I) : ui.ipamNet === 'all' ? ipamOverviewHtml(I) : ipamAddrHtml(I));
   main.innerHTML = h + '</div>';
 }
 function ipamAddrHtml(I) {
   if (!I.subnets.length) return '<div class="hint">Keine Netze mit Subnetz dokumentiert. Unter <b>Netzwerke</b> beim VLAN das Subnetz eintragen (z. B. 192.168.10.0/24).</div>';
   let h = '';
-  const s = I.subnets.find(x => x.vlan_id === ipamNet);
+  const s = I.subnets.find(x => x.vlan_id === ui.ipamNet);
   const first = ip2int(s.first), byOff = new Map(s.cells.map(c => [c.off, c]));
   const poolTxt = s.pools.map(p => `${p.start.split('.').slice(-1)}–${p.end.split('.').slice(-1)}`).join(', ');
   const tile = (k, v, sub, cls) => `<div class="itile${cls ? ' ' + cls : ''}"><span>${k}</span><b>${v}</b>${sub ? `<small>${sub}</small>` : ''}</div>`;
@@ -76,7 +80,7 @@ function ipamAddrHtml(I) {
       const c = byOff.get(off), ip = int2ip(first + off), pool = pools.some(([a, b]) => off >= a && off <= b);
       const tip = c ? [ip, ...c.devs.map(d => d.name), c.gw ? 'Gateway' : '', c.res ? 'Reservierung ' + (c.res.hostname || c.res.mac) : '', c.lease && !c.devs.length ? 'Lease ' + (c.lease.hostname || c.lease.mac) : '',
         c.arp && !c.devs.length ? 'ARP ' + c.arp.mac : '', ...c.dns, ...c.issues.map(i => '⚠ ' + i[1])].filter(Boolean).join('\n') : ip + (off === 0 ? '\nNetzadresse' : off === s.size - 1 ? '\nBroadcast' : pool ? '\nfrei · DHCP-Bereich' : '\nfrei');
-      g += `<button class="ic ${ipamClass(c, off, s)}${pool ? ' p' : ''}${ipamCellIp === ip ? ' sel' : ''}" data-act="ipamCellOpen" data-ip="${ip}" title="${esc(tip)}">${s.size > 256 ? ip.split('.').slice(-2).join('.') : ip.split('.')[3]}</button>`;
+      g += `<button class="ic ${ipamClass(c, off, s)}${pool ? ' p' : ''}${ui.ipamCellIp === ip ? ' sel' : ''}" data-act="ipamCellOpen" data-ip="${ip}" title="${esc(tip)}">${s.size > 256 ? ip.split('.').slice(-2).join('.') : ip.split('.')[3]}</button>`;
     }
     h += `<div class="igrid${s.size > 256 ? ' wide' : ''}" style="--c:${esc(s.color || '#58a6ff')}">${g}</div>`;
   } else {
@@ -108,18 +112,18 @@ function ipamNetBar(I) {
   if (!I.subnets.length) return '';
   const chip = s => {
     const pct = Math.round(s.used / Math.max(1, s.hosts) * 100), bad = s.conflicts.filter(k => k.kind !== 'moved').length;
-    return `<button class="inet${s.vlan_id === ipamNet ? ' on' : ''}" data-act="ipamNet" data-v="${s.vlan_id}" style="--c:${esc(s.color || '#8d9aab')}"><b>${esc(s.name)}</b>` +
+    return `<button class="inet${s.vlan_id === ui.ipamNet ? ' on' : ''}" data-act="ipamNet" data-v="${s.vlan_id}" style="--c:${esc(s.color || '#8d9aab')}"><b>${esc(s.name)}</b>` +
       `<span>${esc(s.subnet)}</span><i class="u"><i style="width:${pct}%"></i></i><em>${s.used}/${s.hosts}${bad ? ` · <span class="bad">⚠ ${bad}</span>` : ''}${s.undoc ? ` · <span class="unk">${s.undoc} unbekannt</span>` : ''}</em></button>`;
   };
   const tot = I.subnets.reduce((a, s) => a + s.used, 0), bad = I.subnets.reduce((a, s) => a + s.conflicts.filter(k => k.kind !== 'moved').length, 0);
-  return `<div class="inets"><button class="inet all${ipamNet === 'all' ? ' on' : ''}" data-act="ipamNet" data-v="all"><b>Alle Netze</b><span>${I.subnets.length}</span>` +
+  return `<div class="inets"><button class="inet all${ui.ipamNet === 'all' ? ' on' : ''}" data-act="ipamNet" data-v="all"><b>Alle Netze</b><span>${I.subnets.length}</span>` +
     `<i class="u"></i><em>${tot} belegt${bad ? ` · <span class="bad">⚠ ${bad}</span>` : ''}</em></button>${I.subnets.map(chip).join('')}</div>`;
 }
 function renderIpamNav() {
   const host = $('#ipamsub');
   if (!host) return;
-  if (view !== 'ipam' || !IPAM || !IPAM.subnets.length) { if (host.innerHTML) host.innerHTML = ''; return; }
-  const item = (v, label, sub, color, badge) => `<button class="${ipamNet === v ? 'on' : ''}" data-act="ipamNet" data-v="${v}" title="${esc(label)} ${esc(sub)}">` +
+  if (ui.view !== 'ipam' || !IPAM || !IPAM.subnets.length) { if (host.innerHTML) host.innerHTML = ''; return; }
+  const item = (v, label, sub, color, badge) => `<button class="${ui.ipamNet === v ? 'on' : ''}" data-act="ipamNet" data-v="${v}" title="${esc(label)} ${esc(sub)}">` +
     `<i style="background:${esc(color)}"></i><span class="nl">${esc(label)}</span>${badge ? `<em class="nl">${badge}</em>` : ''}</button>`;
   const h = item('all', 'Übersicht', '', 'var(--faint)', '') + IPAM.subnets.map(s => {
     const bad = s.conflicts.filter(k => k.kind !== 'moved').length;
@@ -156,17 +160,17 @@ function ipamOverviewHtml(I) {
 const DNS_ST = {ok: ['passt', 'ok'], moved: ['Adresse veraltet', 'warn'], orphan: ['kein Gerät', ''], dup: ['doppelt', 'bad'], off: ['deaktiviert', ''], other: ['', '']};
 function ipamDnsHtml(I) {
   const hints = I.records.filter(r => ['moved', 'orphan', 'dup'].includes(r.status));
-  const rows = ipamDnsFilter === 'hints' ? hints : I.records;
+  const rows = ui.ipamDnsFilter === 'hints' ? hints : I.records;
   const can = ipamCan();
-  let h = `<div class="dnsbar"><div class="seg"><button class="btn${ipamDnsFilter === 'all' ? ' on' : ''}" data-act="ipamDnsFilter" data-f="all">Alle Einträge (${I.records.length})</button>` +
-    `<button class="btn${ipamDnsFilter === 'hints' ? ' on' : ''}" data-act="ipamDnsFilter" data-f="hints">Hinweise (${hints.length})</button></div>` +
+  let h = `<div class="dnsbar"><div class="seg"><button class="btn${ui.ipamDnsFilter === 'all' ? ' on' : ''}" data-act="ipamDnsFilter" data-f="all">Alle Einträge (${I.records.length})</button>` +
+    `<button class="btn${ui.ipamDnsFilter === 'hints' ? ' on' : ''}" data-act="ipamDnsFilter" data-f="hints">Hinweise (${hints.length})</button></div>` +
     `<label class="dom">Domain für neue Einträge <input id="ipamDom" value="${esc(ipamNames._dom ?? I.domain)}" placeholder="z. B. home.lan" spellcheck="false"></label>` +
     `${S.role === 'admin' ? '<button class="btn sm" data-act="ipamDomSave">als Standard</button>' : ''}<span class="muted">Ziel: ${I.dns_target ? SRC[I.dns_target] : 'kein DNS-Dienst erkannt'}</span></div>`;
   const netOf = ip => { if (!ip || !/^\d+\.\d+\.\d+\.\d+$/.test(ip)) return null; const n = ip2int(ip); return I.subnets.find(x => n - ip2int(x.first) >= 0 && n - ip2int(x.first) < x.size) || null; };
-  const groups = [...I.subnets.filter(x => ipamNet === 'all' || x.vlan_id === ipamNet).map(x => [x, rows.filter(r => netOf(r.value) === x)]),
-    ...(ipamNet === 'all' ? [[null, rows.filter(r => !netOf(r.value))]] : [])].filter(([, rs]) => rs.length);
+  const groups = [...I.subnets.filter(x => ui.ipamNet === 'all' || x.vlan_id === ui.ipamNet).map(x => [x, rows.filter(r => netOf(r.value) === x)]),
+    ...(ui.ipamNet === 'all' ? [[null, rows.filter(r => !netOf(r.value))]] : [])].filter(([, rs]) => rs.length);
   if (!I.records.length) h += '<div class="hint">Die OPNsense liefert keine DNS-Einträge (Unbound: Host-Overrides, Dnsmasq: Hosts).</div>';
-  else if (!groups.length) h += '<div class="hint">In diesem Netz gibt es keine DNS-Einträge' + (ipamDnsFilter === 'hints' ? ' mit Hinweis' : '') + '.</div>';
+  else if (!groups.length) h += '<div class="hint">In diesem Netz gibt es keine DNS-Einträge' + (ui.ipamDnsFilter === 'hints' ? ' mit Hinweis' : '') + '.</div>';
   else h += '<div class="tw"><table class="t idns"><tr><th>Status</th><th>Name</th><th>Typ</th><th>Ziel</th><th>Gerät</th><th>Quelle</th><th></th></tr>' + groups.map(([net, rs]) =>
     `<tr class="grp"><td colspan="7" style="--c:${esc(net ? net.color || '#8d9aab' : 'var(--faint)')}"><i></i>${net ? `${esc(net.name)} <span class="mono">${esc(net.subnet)}</span>` : 'Ohne dokumentiertes Netz'}<span class="muted"> · ${rs.length}</span></td></tr>` + rs.map(r => {
     const [t, cls] = DNS_ST[r.status] || ['', ''];
@@ -176,9 +180,9 @@ function ipamDnsHtml(I) {
     return `<tr class="${r.status}"><td>${t ? `<span class="st ${cls}">${t}</span>` : ''}</td><td class="mono">${esc(r.fqdn)}</td><td>${esc(r.rr)}</td>` +
       `<td class="mono">${r.rr === 'A' && r.value ? `<a href="#" data-act="ipamCellOpen" data-ip="${esc(r.value)}">${esc(r.value)}</a>` : esc(r.value)}</td><td>${dev}</td><td>${SRC[r.src] || r.src}</td><td class="ra">${act}</td></tr>`;
   }).join('')).join('') + '</table></div>';
-  const missing = I.missing.filter(m => ipamNet === 'all' || (netOf(m.ip) || {}).vlan_id === ipamNet);
+  const missing = I.missing.filter(m => ui.ipamNet === 'all' || (netOf(m.ip) || {}).vlan_id === ui.ipamNet);
   h += `<h3 class="imh">Geräte ohne DNS-Eintrag <span class="muted">(${missing.length})</span></h3>`;
-  if (!missing.length) return h + '<div class="hint">Jedes dokumentierte Gerät mit IP-Adresse' + (ipamNet === 'all' ? '' : ' in diesem Netz') + ' hat einen DNS-Eintrag.</div>';
+  if (!missing.length) return h + '<div class="hint">Jedes dokumentierte Gerät mit IP-Adresse' + (ui.ipamNet === 'all' ? '' : ' in diesem Netz') + ' hat einen DNS-Eintrag.</div>';
   for (const id of [...ipamPick]) if (!missing.some(m => m.id === id)) ipamPick.delete(id);
   h += '<div class="tw"><table class="t imiss"><tr>' + (can ? `<th><input type="checkbox" data-act="ipamPickAll"${ipamPick.size === missing.length ? ' checked' : ''} aria-label="alle auswählen"></th>` : '') +
     '<th>Gerät</th><th>Adresse</th><th>Name im DNS</th><th>Hinweis</th></tr>' + missing.map(m =>
@@ -191,7 +195,7 @@ function ipamDnsHtml(I) {
   return h;
 }
 function ipamCellPanel(ip) {
-  ipamCellIp = ip;
+  ui.ipamCellIp = ip;
   const [s, c] = ipamCell(ip), can = ipamCan();
   const row = (k, v) => v ? `<div class="kv"><span>${k}</span><div>${v}</div></div>` : '';
   const mac = c && ((c.devs.length && (dev(c.devs[0].id) || {}).mac) || (c.arp && c.arp.mac) || (c.lease && c.lease.mac) || (c.res && c.res.mac)) || '';
@@ -224,3 +228,7 @@ main.addEventListener('input', e => {
   if (e.target.id === 'ipamDom') { ipamNames._dom = e.target.value.trim(); main.querySelectorAll('.imiss .muted').forEach(n => { if (n.textContent.startsWith('.')) n.textContent = '.' + ipamNames._dom; }); }
   else if (e.target.classList.contains('iname')) ipamNames[+e.target.dataset.id] = e.target.value.trim();
 });
+
+Object.assign(hook, {renderIpam, renderIpamNav});
+
+export {IPAM, SRC, ipamCell, ipamCellPanel, ipamDevName, ipamNames, ipamPick, ipamSlug, ipamWrite, loadIpam, renderIpam};

@@ -1,3 +1,6 @@
+// HomeAtlas – Topologie: Karten, Linien, Bündel, Räume und Etagen.
+import {hook, ui} from './zustand.js';
+import {$, ACCESS, GAP, IMG, IP4MODE, LK, NOFLOOR, NOROOM, PAD, PAL, PASSIVE, S, SPEED_W, T, TAB, TYPES, addrsOf, ago, api, bwTxt, cam, chipKids, dev, esc, fit, floorKey, floorsSorted, icon, inVlan, isNet, ispOf, kidsOf, liveOf, liveTxt, lkCol, lkOf, main, match, multi, ro, roomEntry, roomOf, roomPos, saveRoomPos, searchBox, ssidsOf, statusDot, toast, topOf, tw, typeIcon, vcol, vtag, wlan} from './kern.js';
 // ------------------------------------------------------------ Topologie: Karten
 // Notizen auf der Karte: Text auf die Breite umbrechen, höchstens `max` Zeilen
 const memoOn = d => !!(d.memo_show && (d.memo || '').trim());
@@ -58,7 +61,7 @@ function updatesHtml() {
 function chipSvg(c, x, y, w, parentVlan) {
   const h = chipH(c), col = vcol(c.vlan_id), gk = chipKids(c);
   const stroke = c.vlan_id && c.vlan_id !== parentVlan ? col : PAL.BORDER;
-  const off = (vfilter && !inVlan(c, vfilter) ? ' off' : '') + (multi.has(c.id) ? ' msel' : '');
+  const off = (ui.vfilter && !inVlan(c, ui.vfilter) ? ' off' : '') + (multi.has(c.id) ? ' msel' : '');
   const pr = c.meta && LK[c.meta.proto], tag = c.meta && c.meta.vmid ? (c.type === 'vm' ? 'VM ' : 'CT ') + c.meta.vmid : pr ? pr.short : '';
   const tagW = tag ? tw(tag, 10.5, 400, true) + 8 : 0;
   let s = `<g class="chip${off}" data-id="${c.id}" transform="translate(${x.toFixed(1)},${y.toFixed(1)})">` +
@@ -211,11 +214,11 @@ function rounded(p, r) {
   const e = p[p.length - 1];
   return d + ` L${e[0].toFixed(1)},${e[1].toFixed(1)}`;
 }
-const wcol = l => { const w = wlan(l.wlan_id); return w && w.vlan_id ? vcol(w.vlan_id) : l.vlan_id ? vcol(l.vlan_id) : PAL.LINK; };
+
 // Verbindungen bündeln: mehrere Verbindungen gleicher Art zwischen denselben zwei Karten werden eine Linie mit Zähler,
 // sobald mindestens ein Ende in einer Karte steckt (Gerät in einem Bereich, Gast auf einem Host, Gerät in einem Raum).
-let bundleOn = (() => { try { return localStorage.getItem('homeatlas.bundle') !== '0'; } catch (e) { return true; } })(), linksOwn = 0;
-const ownSel = () => bundleOn && sel && !cards.has(sel) && dev(sel) ? sel : 0;
+ui.bundleOn = (() => { try { return localStorage.getItem('homeatlas.bundle') !== '0'; } catch (e) { return true; } })(); let linksOwn = 0;
+const ownSel = () => ui.bundleOn && ui.sel && !ui.cards.has(ui.sel) && dev(ui.sel) ? ui.sel : 0;
 const bundleKind = l => l.kind === 'wlan' ? ['WLAN', (wlan(l.wlan_id) || {}).ssid].filter(Boolean).join(' · ') : l.kind === 'cable' || !LK[l.kind] ? 'Kabel' : LK[l.kind].short || LK[l.kind].label;
 function linksSvg() {
   const segs = [], ends = new Map(), groups = new Map(), first = new Map();
@@ -223,10 +226,10 @@ function linksSvg() {
   linksOwn = ownSel();
   const pairs = [];
   for (const l of S.links) {
-    const A = cards.get(topOf(l.a_id)), B = cards.get(topOf(l.b_id));
+    const A = ui.cards.get(topOf(l.a_id)), B = ui.cards.get(topOf(l.b_id));
     if (!A || !B || A === B) continue;
     let key = null;
-    if (bundleOn && (A.id !== l.a_id || B.id !== l.b_id) && l.a_id !== linksOwn && l.b_id !== linksOwn) {
+    if (ui.bundleOn && (A.id !== l.a_id || B.id !== l.b_id) && l.a_id !== linksOwn && l.b_id !== linksOwn) {
       const arrow = lkOf(l).style === 'arrow', pair = arrow || A.id < B.id ? A.id + '>' + B.id : B.id + '>' + A.id;
       key = [pair, l.kind, l.kind === 'wlan' ? l.wlan_id : l.vlan_id, l.trunk ? 1 : 0].join('|');
       if (!groups.has(key)) groups.set(key, []);
@@ -264,7 +267,7 @@ function linksSvg() {
     if (sa === 'b' || sa === 't') { const my = (pa[1] + pb[1]) / 2 + pai * 9; pts = [pa, [pa[0], my], [pb[0], my], pb]; }
     else { const mx = (pa[0] + pb[0]) / 2 + pai * 9; pts = [pa, [mx, pa[1]], [mx, pb[1]], pb]; }
     const d = rounded(pts, 12), w = (SPEED_W[l.speed] || 2.4) + bw, col = l.vlan_id ? vcol(l.vlan_id) : PAL.LINK;
-    const off = vfilter && !l.trunk && l.vlan_id !== vfilter ? ' off' : '';
+    const off = ui.vfilter && !l.trunk && l.vlan_id !== ui.vfilter ? ' off' : '';
     let p;
     const k = lkOf(l), kc = lkCol(l, col);
     const netEnd = isNet(A.d) ? A.d : isNet(B.d) ? B.d : null, wi = netEnd ? ispOf(netEnd) : {};
@@ -304,7 +307,7 @@ function linksSvg() {
 function autoLayout(all) {
   const tiers = [[], [], [], [], [], []];
   let maxY = 0;
-  for (const c of cards.values()) {
+  for (const c of ui.cards.values()) {
     if (!all && c.x != null) { maxY = Math.max(maxY, c.y + c.h); continue; }
     const t = {internet: 0, router: 1, firewall: 2, switch: 3}[c.d.type];
     tiers[t !== undefined ? t : (kidsOf(c.id).length ? 5 : 4)].push(c);
@@ -329,9 +332,9 @@ function autoLayout(all) {
   if (moved.length && !ro()) api('POST', '/api/positions/save', moved).catch(e => toast(e.message, true));
 }
 function fitView() {
-  const cs = [...cards.values()];
+  const cs = [...ui.cards.values()];
   if (!cs.length) return;
-  const bx = viewMode === 'rooms' ? floorBoxes : [], all = [...cs, ...bx];
+  const bx = ui.viewMode === 'rooms' ? ui.floorBoxes : [], all = [...cs, ...bx];
   const x0 = Math.min(...all.map(c => c.x)), y0 = Math.min(...all.map(c => c.y));
   const x1 = Math.max(...all.map(c => c.x + c.w)), y1 = Math.max(...all.map(c => c.y + c.h));
   const W = main.clientWidth, H = main.clientHeight;
@@ -359,18 +362,18 @@ function buildRoomCards(tops) {
   const by = new Map();
   for (const d of tops) { const r = roomOf(d); if (!by.has(r)) by.set(r, []); by.get(r).push(d); }
   const fl = floorsSorted(), rank = nm => { const k = floorKey(nm); const i = fl.findIndex(f => f.id === k); return i < 0 ? fl.length : i; };
-  if (floorFilter != null && fl.length) for (const nm of [...by.keys()]) if (floorKey(nm) !== floorFilter) by.delete(nm);
+  if (ui.floorFilter != null && fl.length) for (const nm of [...by.keys()]) if (floorKey(nm) !== ui.floorFilter) by.delete(nm);
   const names = [...by.keys()].sort((a, b) => rank(a) - rank(b) || (a === NOROOM) - (b === NOROOM) || a.localeCompare(b)), pos = roomPos();
-  roomIds = new Map(names.map((nm, i) => [nm, -(i + 1)]));
-  cards = new Map(names.map(nm => [roomIds.get(nm), buildRoomCard(roomIds.get(nm), nm, by.get(nm), pos[nm])]));
+  ui.roomIds = new Map(names.map((nm, i) => [nm, -(i + 1)]));
+  ui.cards = new Map(names.map(nm => [ui.roomIds.get(nm), buildRoomCard(ui.roomIds.get(nm), nm, by.get(nm), pos[nm])]));
   // Räume ohne gemerkte Position: je Etage ein Band von oben nach unten, darin zeilenweise
   // Mit Etagen: kommt ein Raum ohne Position dazu, alle neu anordnen, sonst überlappen sich die Bänder
-  const fresh = fl.length && [...cards.values()].some(c => c.x == null);
-  if (fresh) for (const c of cards.values()) { c.x = null; c.y = null; }
+  const fresh = fl.length && [...ui.cards.values()].some(c => c.x == null);
+  if (fresh) for (const c of ui.cards.values()) { c.x = null; c.y = null; }
   const bands = fl.length ? [...fl.map(f => f.id), 0] : [null];
   let y = 70;
   for (const b of bands) {
-    const cs = [...cards.values()].filter(c => b === null || floorKey(c.room) === b);
+    const cs = [...ui.cards.values()].filter(c => b === null || floorKey(c.room) === b);
     if (!cs.length) continue;
     const placed = cs.filter(c => c.x != null);
     if (placed.length) y = Math.max(y, Math.max(...placed.map(c => c.y + c.h)) + 140);
@@ -382,22 +385,22 @@ function buildRoomCards(tops) {
     }
     if (any) y += rowH + 140;
   }
-  if (fresh && floorFilter == null) try {             // neue Anordnung merken, damit Verschieben danach erhalten bleibt
-    const p = roomPos(); for (const c of cards.values()) p[c.room] = {x: c.x, y: c.y};
+  if (fresh && ui.floorFilter == null) try {             // neue Anordnung merken, damit Verschieben danach erhalten bleibt
+    const p = roomPos(); for (const c of ui.cards.values()) p[c.room] = {x: c.x, y: c.y};
     localStorage.setItem('homeatlas.roompos', JSON.stringify(p));
   } catch (e) { /* gilt dann nur bis zum Neuladen */ }
 }
 // Hintergrund je Etage: Rahmen um alle Räume der Etage mit Beschriftung
 function floorsSvg() {
-  floorBoxes = [];
-  if (viewMode !== 'rooms' || !(S.floors || []).length) return '';
+  ui.floorBoxes = [];
+  if (ui.viewMode !== 'rooms' || !(S.floors || []).length) return '';
   let s = '';
   for (const f of [...floorsSorted(), {id: 0, name: NOFLOOR}]) {
-    const cs = [...cards.values()].filter(c => floorKey(c.room) === f.id);
+    const cs = [...ui.cards.values()].filter(c => floorKey(c.room) === f.id);
     if (!cs.length) continue;
     const x0 = Math.min(...cs.map(c => c.x)) - 30, y0 = Math.min(...cs.map(c => c.y)) - 62;
     const x1 = Math.max(...cs.map(c => c.x + c.w)) + 30, y1 = Math.max(...cs.map(c => c.y + c.h)) + 30;
-    floorBoxes.push({x: x0, y: y0, w: x1 - x0, h: y1 - y0});
+    ui.floorBoxes.push({x: x0, y: y0, w: x1 - x0, h: y1 - y0});
     s += `<g class="floor" data-floor="${f.id}"><rect x="${x0}" y="${y0}" width="${x1 - x0}" height="${y1 - y0}" rx="18" fill="${f.id ? 'rgba(120,150,190,.06)' : 'rgba(120,120,120,.04)'}" stroke="${f.id ? 'rgba(120,150,190,.35)' : 'rgba(140,140,140,.3)'}" stroke-dasharray="${f.id ? '0' : '6 6'}"/>` +
       T(x0 + 20, y0 + 30, f.name, {size: 18, weight: 700, fill: f.id ? PAL.TEXT || '#e6edf3' : PAL.MUTED}) +
       T(x0 + 26 + tw(f.name, 18, 700), y0 + 30, `\u00a0·\u00a0Etage · ${cs.length} ${cs.length === 1 ? 'Raum' : 'Räume'}`, {size: 12.5, fill: PAL.MUTED}) + '</g>';
@@ -420,8 +423,8 @@ function bulkBar() {
     '<button class="btn sm bad" data-act="bulkDel">Löschen</button><button class="btn sm" data-act="bulkClear">Aufheben</button>';
 }
 function cardNode(c) {
-  const off = vfilter && !inVlan(c.d, vfilter) && !S.devices.some(k => topOf(k.id) === c.id && inVlan(k, vfilter)) ? ' off' : '';
-  return `<g class="card${off}${sel === c.id ? ' sel' : ''}${multi.has(c.id) ? ' msel' : ''}" data-id="${c.id}" transform="translate(${c.x},${c.y})">${c.svg}</g>`;
+  const off = ui.vfilter && !inVlan(c.d, ui.vfilter) && !S.devices.some(k => topOf(k.id) === c.id && inVlan(k, ui.vfilter)) ? ' off' : '';
+  return `<g class="card${off}${ui.sel === c.id ? ' sel' : ''}${multi.has(c.id) ? ' msel' : ''}" data-id="${c.id}" transform="translate(${c.x},${c.y})">${c.svg}</g>`;
 }
 function renderTopo() {
   const tops = S.devices.filter(d => !d.parent_id && !PASSIVE.has(d.type));
@@ -432,29 +435,29 @@ function renderTopo() {
       `(Format von homelab-diagram).<div class="acts"><button class="btn pri" data-act="newDevice">+ Gerät</button></div></div></div>`;
     return;
   }
-  if (viewMode === 'rooms') buildRoomCards(S.devices.filter(roomEntry));
+  if (ui.viewMode === 'rooms') buildRoomCards(S.devices.filter(roomEntry));
   else {
-    cards = new Map(tops.map(d => [d.id, buildCard(d)]));
-    if ([...cards.values()].some(c => c.x == null)) autoLayout([...cards.values()].every(c => c.x == null));
+    ui.cards = new Map(tops.map(d => [d.id, buildCard(d)]));
+    if ([...ui.cards.values()].some(c => c.x == null)) autoLayout([...ui.cards.values()].every(c => c.x == null));
   }
   const marker = (id, c) => `<marker id="arr-${id}" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="${c}"/></marker>`;
   main.innerHTML = `<svg id="svg"><defs>${Object.entries(LK).filter(([, v]) => v.style === 'arrow').map(([k, v]) => marker(k, v.col)).join('')}</defs><g id="world" class="world"><g id="floors">${floorsSvg()}</g><g id="links">${linksSvg()}</g>` +
-    `<g id="cards">${[...cards.values()].map(cardNode).join('')}</g></g></svg>` +
-    `<div id="vbar">${viewMode === 'rooms' && (S.floors || []).length ? `<button class="vp fp${floorFilter == null ? ' on' : ''}" data-act="floorFilter" data-id="">Alle Etagen</button>` +
-      floorsSorted().map(f => `<button class="vp fp${floorFilter === f.id ? ' on' : ''}" data-act="floorFilter" data-id="${f.id}">${esc(f.name)}</button>`).join('') + '<span class="vsep"></span>' : ''}${S.vlans.map(v => `<button class="vp${vfilter === v.id ? ' on' : ''}" style="border-left-color:${esc(v.color)}" data-act="vfilter" data-id="${v.id}">${esc(vtag(v))}${v.vid != null ? ' · ' + esc(v.name) : ''}</button>`).join('')}</div>` +
+    `<g id="cards">${[...ui.cards.values()].map(cardNode).join('')}</g></g></svg>` +
+    `<div id="vbar">${ui.viewMode === 'rooms' && (S.floors || []).length ? `<button class="vp fp${ui.floorFilter == null ? ' on' : ''}" data-act="floorFilter" data-id="">Alle Etagen</button>` +
+      floorsSorted().map(f => `<button class="vp fp${ui.floorFilter === f.id ? ' on' : ''}" data-act="floorFilter" data-id="${f.id}">${esc(f.name)}</button>`).join('') + '<span class="vsep"></span>' : ''}${S.vlans.map(v => `<button class="vp${ui.vfilter === v.id ? ' on' : ''}" style="border-left-color:${esc(v.color)}" data-act="vfilter" data-id="${v.id}">${esc(vtag(v))}${v.vid != null ? ' · ' + esc(v.name) : ''}</button>`).join('')}</div>` +
     `<div id="legend"><i style="height:8px"></i><span>10G</span><i style="height:3.8px"></i><span>2.5G</span><i style="height:2.4px"></i><span>1G</span>` +
     `<i class="tr"></i><span>Trunk (tagged)</span><i class="wl"></i><span>WLAN</span><i class="ap"></i><span>API (Pfeil = fragt ab)</span><i class="lg"></i><span>logisch</span>` +
     [...new Set([...S.links.map(l => l.kind), ...S.devices.map(d => (d.meta || {}).proto)])].filter(k => LK[k] && (LK[k].home || k === 'wan')).map(k => `<i class="lk ${LK[k].style}" style="--c:${LK[k].col}"></i><span>${esc(LK[k].short)}</span>`).join('') + '</div>' +
     `<div id="tsearch">${searchBox('topoq', '', 'Gerät suchen …')}<div id="tres" hidden></div></div>` +
-    `<div id="tools"><span class="seg"><button class="btn${viewMode === 'normal' ? ' on' : ''}" data-act="viewMode" data-m="normal">Normal</button><button class="btn${viewMode === 'rooms' ? ' on' : ''}" data-act="viewMode" data-m="rooms">Räume</button></span>` +
-    (viewMode === 'rooms' ? '<button class="btn" data-act="floors">Etagen</button>' : '') + `<button class="btn" data-act="newDevice">+ Gerät</button><button class="btn" data-act="newGroup">+ Bereich</button><button class="btn${selMode ? ' pri' : ''}" data-act="selMode" title="Auch: Strg/Umschalt + Klick">${selMode ? 'Auswahl beenden' : 'Auswählen'}</button><button class="btn" data-act="relayout">Auto-Layout</button><button class="btn${bundleOn ? ' tog' : ''}" data-act="bundle" aria-pressed="${bundleOn}" title="Mehrere Verbindungen zwischen denselben Karten als eine Linie mit Zähler zeichnen">Bündeln</button>` +
+    `<div id="tools"><span class="seg"><button class="btn${ui.viewMode === 'normal' ? ' on' : ''}" data-act="viewMode" data-m="normal">Normal</button><button class="btn${ui.viewMode === 'rooms' ? ' on' : ''}" data-act="viewMode" data-m="rooms">Räume</button></span>` +
+    (ui.viewMode === 'rooms' ? '<button class="btn" data-act="floors">Etagen</button>' : '') + `<button class="btn" data-act="newDevice">+ Gerät</button><button class="btn" data-act="newGroup">+ Bereich</button><button class="btn${ui.selMode ? ' pri' : ''}" data-act="selMode" title="Auch: Strg/Umschalt + Klick">${ui.selMode ? 'Auswahl beenden' : 'Auswählen'}</button><button class="btn" data-act="relayout">Auto-Layout</button><button class="btn${ui.bundleOn ? ' tog' : ''}" data-act="bundle" aria-pressed="${ui.bundleOn}" title="Mehrere Verbindungen zwischen denselben Karten als eine Linie mit Zähler zeichnen">Bündeln</button>` +
     `<button class="btn" data-act="fit">Einpassen</button><button class="btn" data-act="svgExport">SVG</button></div>`;
-  if (!camSet) { fitView(); camSet = true; } else applyCam();
+  if (!ui.camSet) { fitView(); ui.camSet = true; } else applyCam();
   bindCanvas();
   focusSel();
   $('#topoq').addEventListener('input', e => {
     const q = e.target.value, box = $('#tres');
-    const hits = q.trim() ? S.devices.filter(d => match(q, d.name, d.ip, d.hostname, d.mac, d.vendor, d.model, d.note, d.room, TYPES[d.type], addrsOf(d).map(a => [a.ip, a.label, a.note].join(' ')).join(' '), ppRefs(d.id).map(r => `${r.pp.name} ${r.e.label || ''}`).join(' '))).slice(0, 10) : [];
+    const hits = q.trim() ? S.devices.filter(d => match(q, d.name, d.ip, d.hostname, d.mac, d.vendor, d.model, d.note, d.room, TYPES[d.type], addrsOf(d).map(a => [a.ip, a.label, a.note].join(' ')).join(' '), hook.ppRefs(d.id).map(r => `${r.pp.name} ${r.e.label || ''}`).join(' '))).slice(0, 10) : [];
     box.hidden = !q.trim();
     box.innerHTML = hits.map(d => `<button data-act="jump" data-id="${d.id}"><img src="${icon(d)}" width="18" height="18" alt=""><b>${esc(d.name)}</b><span class="mono">${esc(d.ip || '')}</span></button>`).join('') ||
       '<span class="muted" style="padding:8px 10px;display:block">Keine Treffer</span>';
@@ -463,8 +466,8 @@ function renderTopo() {
 function focusSel() {
   const w = $('#world'); if (!w) return;
   if (ownSel() !== linksOwn && $('#links')) $('#links').innerHTML = linksSvg();
-  const t = sel ? topOf(sel) : null, own = w.querySelector('.link.own') ? '.link.own' : '.link';
-  w.classList.toggle('focus', !!t && cards.has(t));
+  const t = ui.sel ? topOf(ui.sel) : null, own = w.querySelector('.link.own') ? '.link.own' : '.link';
+  w.classList.toggle('focus', !!t && ui.cards.has(t));
   w.querySelectorAll('.hl').forEach(n => n.classList.remove('hl'));
   if (!t) return;
   w.querySelectorAll(own).forEach(n => {
@@ -501,8 +504,8 @@ function bindCanvas() {
     }
     const cn = e.target.closest('.card'), rz = e.target.closest('.rz');
     moved = false; start = [e.clientX, e.clientY];
-    if (rz && cn && !ro() && dev(+rz.dataset.rz)) { card = cards.get(+cn.dataset.id); mode = 'size'; start.push(card.w, card.h); card.node = cn; }
-    else if (cn) { card = cards.get(+cn.dataset.id); mode = 'card'; start.push(card.x, card.y); card.node = cn; card.hit = e.target; }
+    if (rz && cn && !ro() && dev(+rz.dataset.rz)) { card = ui.cards.get(+cn.dataset.id); mode = 'size'; start.push(card.w, card.h); card.node = cn; }
+    else if (cn) { card = ui.cards.get(+cn.dataset.id); mode = 'card'; start.push(card.x, card.y); card.node = cn; card.hit = e.target; }
     else { mode = 'pan'; start.push(cam.x, cam.y); card = null; }
     start.target = e.target;
   });
@@ -517,7 +520,7 @@ function bindCanvas() {
     }
     const dx = e.clientX - start[0], dy = e.clientY - start[1];
     if (!moved && Math.hypot(dx, dy) < 5) return;
-    moved = true; busy = true;
+    moved = true; ui.busy = true;
     if (mode === 'pan') { cam.x = start[2] + dx; cam.y = start[3] + dy; applyCam(); }
     else if (mode === 'size') {
       const d = dev(card.id);
@@ -527,7 +530,7 @@ function bindCanvas() {
     else if (mode === 'card') {
       card.x = Math.round(start[2] + dx / cam.k); card.y = Math.round(start[3] + dy / cam.k);
       card.node.setAttribute('transform', `translate(${card.x},${card.y})`);
-      if (viewMode === 'rooms' && $('#floors')) $('#floors').innerHTML = floorsSvg();
+      if (ui.viewMode === 'rooms' && $('#floors')) $('#floors').innerHTML = floorsSvg();
       $('#links').innerHTML = linksSvg(); focusSel();
     }
   });
@@ -535,11 +538,11 @@ function bindCanvas() {
     if (!pts.has(e.pointerId)) return;
     pts.delete(e.pointerId);
     if (mode === 'pinch') { if (pts.size < 2) mode = null; return; }
-    busy = false;
+    ui.busy = false;
     if (mode === 'size') {
       const d = dev(card.id);
       if (d && moved) {
-        const c = cards.get(d.id);        // gleich hoch wie der Inhalt = Höhe wieder automatisch
+        const c = ui.cards.get(d.id);        // gleich hoch wie der Inhalt = Höhe wieder automatisch
         if (d.meta.h <= c.minH + 4) d.meta.h = null;
         api('PUT', '/api/devices/' + d.id, {meta: {w: d.meta.w, h: d.meta.h}}).catch(er => toast(er.message, true));
       }
@@ -560,12 +563,15 @@ function bindCanvas() {
       if (d && !ro()) api('POST', '/api/positions/save', [{id: card.id, x: card.x, y: card.y}]).catch(er => toast(er.message, true));
     } else if (!moved) {
       const t = start.target, chip = t.closest('.chip'), cn = t.closest('.card'), ln = t.closest('.link');
-      if ((selMode || e.ctrlKey || e.metaKey || e.shiftKey) && (chip || cn) && !ro()) toggleMulti(+(chip || cn).dataset.id);
-      else if (chip) showDevice(+chip.dataset.id); else if (cn && +cn.dataset.id < 0) showRoom(cards.get(+cn.dataset.id).room); else if (cn) showDevice(+cn.dataset.id);
-      else if (ln && ln.dataset.bundle) showBundle(ln.dataset.bundle.split(',').map(Number)); else if (ln) showLink(+ln.dataset.link); else closePanel();
+      if ((ui.selMode || e.ctrlKey || e.metaKey || e.shiftKey) && (chip || cn) && !ro()) toggleMulti(+(chip || cn).dataset.id);
+      else if (chip) hook.showDevice(+chip.dataset.id); else if (cn && +cn.dataset.id < 0) hook.showRoom(ui.cards.get(+cn.dataset.id).room); else if (cn) hook.showDevice(+cn.dataset.id);
+      else if (ln && ln.dataset.bundle) hook.showBundle(ln.dataset.bundle.split(',').map(Number)); else if (ln) hook.showLink(+ln.dataset.link); else hook.closePanel();
     }
     mode = null;
   };
   svg.addEventListener('pointerup', up); svg.addEventListener('pointercancel', up);
 }
 
+Object.assign(hook, {bulkBar, fitView, renderTopo});
+
+export {applyCam, bulkBar, bundleKind, fitView, focusSel, renderTopo, toggleMulti, updSection, updatesHtml};

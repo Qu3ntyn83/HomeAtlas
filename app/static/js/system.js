@@ -1,3 +1,7 @@
+// HomeAtlas – System: Konten, Schlüssel, Sicherungen, Einstellungen.
+import {hook} from './zustand.js';
+import {$, AREA_LABEL, PASSIVE, S, ago, api, esc, iconUrl, main, run, stamp, toast, typeIcon} from './kern.js';
+import {openForm} from './panel.js';
 // ------------------------------------------------------------ System
 const ROLE = {read: 'Lesen', write: 'Ändern', admin: 'Admin'};
 const roleOpts = cur => Object.entries(ROLE).map(([k, v]) => `<option value="${k}"${k === cur ? ' selected' : ''}>${v}</option>`).join('');
@@ -145,7 +149,7 @@ function renderSystem() {
 }
 
 const KEYROLE = {report: 'Melden', read: 'Lesen', write: 'Ändern'};
-const stamp = t => t ? new Date(t * 1000).toLocaleString('de-DE', {day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit'}) : '';
+
 const SRCHELP = {src_endoflife: 'Bis wann bekommt ein Betriebssystem noch Updates? Abgelaufene Systeme erscheinen im Patchstand.', src_registry: 'Gibt es zum Tag eines Container-Images ein neueres Abbild? Vergleicht die Prüfsumme mit der Registry (Docker Hub, ghcr.io und andere).'};
 function loadSources() {
   api('GET', '/api/sources').then(r => {
@@ -195,3 +199,6 @@ function loadAudit() {
   }).catch(() => {});
 }
 
+Object.assign(hook, {renderSystem});
+
+export {NOTI, loadAudit, loadBackups, loadKeys, loadNotifiers, loadSources, notiForm, renderSystem};

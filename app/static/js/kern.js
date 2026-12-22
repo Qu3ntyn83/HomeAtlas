@@ -1,121 +1,8 @@
-var insightsGeneration = 0, insMore = false, insPick = '';
-const insStore = v => { try { if (v) localStorage.setItem('homeatlas.insfilter', v); return localStorage.getItem('homeatlas.insfilter') || 'all'; } catch (e) { return v || 'all'; } };
-// Ein Eintrag der Änderungshistorie als lesbarer Satz. kind: 'status' = nur Erreichbarkeit, sonst 'doc'
-function insEvent(e) {
-  const b = e.before_value || {}, a = e.after_value || {}, cur = a.name !== undefined || e.action !== 'delete' ? a : b;
-  const q = t => '„' + esc(t) + '“';
-  const devName = id => { const d = dev(id); return d ? `<a href="#" data-act="show" data-id="${d.id}">${esc(d.name)}</a>` : 'ein gelöschtes Gerät'; };
-  if (e.entity === 'devices') {
-    const d = dev(e.entity_id), nm = d ? `<a href="#" data-act="show" data-id="${d.id}">${esc(d.name)}</a>` : `<b>${esc(cur.name || b.name || 'Gerät')}</b>`;
-    if (e.action === 'insert') return {kind: 'doc', tone: 'new', html: `${nm} wurde neu angelegt${a.ip ? ` (IP-Adresse ${esc(a.ip)})` : ''}.`};
-    if (e.action === 'delete') return {kind: 'doc', tone: 'del', html: `<b>${esc(b.name || 'Ein Gerät')}</b> wurde gelöscht.`};
-    const parts = [];
-    let tone = 'chg';
-    if (b.status !== a.status) {
-      if (a.status === 'online') { parts.push('ist wieder erreichbar'); tone = 'new'; }
-      else if (a.status === 'offline') { parts.push('ist nicht mehr erreichbar'); tone = 'del'; }
-      else parts.push(`hat jetzt den Status ${q(STATUS[a.status] || a.status || 'unbekannt')}`);
-    }
-    const only = parts.length && b.name === a.name && b.ip === a.ip && b.parent_id === a.parent_id && b.vlan_id === a.vlan_id;
-    const renamed = b.name !== a.name;
-    if (renamed) parts.unshift(`heißt jetzt ${q(a.name || '')}`);
-    if (b.ip !== a.ip) parts.push(a.ip ? `hat jetzt die IP-Adresse ${esc(a.ip)}${b.ip ? ` (vorher ${esc(b.ip)})` : ''}` : `hat keine IP-Adresse mehr (vorher ${esc(b.ip)})`);
-    if (b.parent_id !== a.parent_id) parts.push(a.parent_id ? `gehört jetzt zu ${devName(a.parent_id)}` : 'ist keinem anderen Gerät mehr zugeordnet');
-    if (b.vlan_id !== a.vlan_id) { const v = vlan(a.vlan_id); parts.push(a.vlan_id ? `liegt jetzt im Netz ${q(v ? v.name : 'gelöscht')}` : 'ist keinem Netz mehr zugeordnet'); }
-    if (!parts.length) return null;
-    if (!only) tone = 'chg';
-    return {kind: only ? 'status' : 'doc', tone, html: `${renamed ? (d ? `<a href="#" data-act="show" data-id="${d.id}">${esc(b.name || '')}</a>` : `<b>${esc(b.name || '')}</b>`) : nm} ${parts.join(', ')}.`};
-  }
-  if (e.entity === 'links') {
-    const kindName = k => k === 'cable' || !LK[k] ? 'Kabel' : LK[k].short || LK[k].label;
-    const pair = `${devName(cur.a_id)} und ${devName(cur.b_id)}`;
-    if (e.action === 'insert') return {kind: 'doc', tone: 'new', html: `Verbindung zwischen ${pair} eingetragen (${esc(kindName(a.kind))}).`};
-    if (e.action === 'delete') return {kind: 'doc', tone: 'del', html: `Verbindung zwischen ${pair} entfernt (${esc(kindName(b.kind))}).`};
-    const parts = [];
-    if (b.a_id !== a.a_id || b.b_id !== a.b_id) parts.push(`führt jetzt von ${devName(a.a_id)} zu ${devName(a.b_id)}`);
-    if (b.kind !== a.kind) parts.push(`ist jetzt ${q(kindName(a.kind))} statt ${q(kindName(b.kind))}`);
-    if (b.vlan_id !== a.vlan_id) { const v = vlan(a.vlan_id); parts.push(a.vlan_id ? `gehört jetzt zum Netz ${q(v ? v.name : 'gelöscht')}` : 'ist keinem Netz mehr zugeordnet'); }
-    return parts.length ? {kind: 'doc', tone: 'chg', html: `Die Verbindung zwischen ${pair} ${parts.join(', ')}.`} : null;
-  }
-  return null;
-}
-function insHistory(events) {
-  const f = insStore(), all = events.map(e => ({e, t: insEvent(e)})).filter(x => x.t);
-  const rows = all.filter(x => f === 'all' || x.t.kind === f), shown = insMore ? rows : rows.slice(0, 15);
-  const day = ts => { const d = new Date(ts * 1000), n = new Date(), y = new Date(n.getFullYear(), n.getMonth(), n.getDate() - 1);
-    return d.toDateString() === n.toDateString() ? 'Heute' : d.toDateString() === y.toDateString() ? 'Gestern' : d.toLocaleDateString('de-DE', {weekday: 'long', day: 'numeric', month: 'long'}); };
-  let last = '', h = '<div class="seg ins-seg" role="group" aria-label="Änderungen filtern">' +
-    [['all', 'Alles'], ['doc', 'Änderungen an der Doku'], ['status', 'Ausfälle und Rückkehr']].map(([k, l]) => `<button class="btn sm${f === k ? ' on' : ''}" data-insf="${k}" aria-pressed="${f === k}">${l}</button>`).join('') + '</div>';
-  if (!rows.length) return h + `<p class="muted">${all.length ? 'In dieser Auswahl gibt es keine Einträge.' : 'Noch keine Änderungen erfasst.'}</p>`;
-  for (const {e, t} of shown) {
-    const d = day(e.occurred);
-    if (d !== last) { h += `<h4 class="ins-day">${d}</h4>`; last = d; }
-    h += `<div class="ins-event"><span class="dot ${t.tone === 'new' ? 'online' : t.tone === 'del' ? 'offline' : 'chg'}"></span><time class="muted mono">${new Date(e.occurred * 1000).toLocaleTimeString('de-DE', {hour: '2-digit', minute: '2-digit'})}</time><div>${t.html}</div></div>`;
-  }
-  if (rows.length > shown.length) h += `<button class="btn sm" id="ins-more">Ältere anzeigen (${rows.length - shown.length})</button>`;
-  return h;
-}
-function insImpact(id, r) {
-  const d = dev(id), n = x => x === 1 ? 'ein Gerät' : x + ' Geräte';
-  const list = ids => '<div class="ins-devs">' + ids.map(dev).filter(Boolean).sort((a, b) => a.name.localeCompare(b.name, 'de')).map(x =>
-    `<a href="#" class="ins-dev" data-act="show" data-id="${x.id}"><img src="${icon(x)}" width="16" height="16" alt="">${esc(x.name)}<span class="muted">${esc(TYPES[x.type] || '')}</span></a>`).join('') + '</div>';
-  const sec = (title, sub, ids) => ids.length ? `<h4>${title} <span class="pill">${ids.length}</span></h4><p class="muted">${sub}</p>${list(ids)}` : '';
-  const down = r.contained_device_ids, cut = r.possible_network_impact_ids, paths = r.mode === 'paths';
-  let h = `<p class="ins-sum">Fällt <b>${esc(d ? d.name : 'das Gerät')}</b> aus, ` + (down.length || cut.length
-    ? [down.length ? `${down.length === 1 ? 'fällt' : 'fallen'} <b>${n(down.length)}</b> mit aus` : '', cut.length ? (paths ? `${cut.length === 1 ? 'ist' : 'sind'} <b>${n(cut.length)}</b> vom Internetzugang abgeschnitten` : `${cut.length === 1 ? 'ist' : 'sind'} <b>${n(cut.length)}</b> direkt betroffen`) : ''].filter(Boolean).join(' und ') + '.'
-    : 'ist nach der Dokumentation kein anderes Gerät betroffen.') + '</p>';
-  h += sec('Fällt mit aus', 'Läuft auf diesem Gerät, zum Beispiel als virtuelle Maschine oder Container.', down);
-  h += paths ? sec('Vom Internetzugang abgeschnitten', (r.roots_down ? 'Dieses Gerät ist selbst der Übergang ins Internet. ' : 'Diese Geräte haben keinen anderen eingetragenen Weg zum Internetzugang. ') + 'Untereinander können sie weiter verbunden sein.', cut)
-    : sec('Direkt angeschlossen', 'Diese Geräte hängen unmittelbar an dem Gerät.', cut);
-  h += sec('Direkt angeschlossen, aber nicht betroffen', 'Diese Geräte erreichen den Internetzugang auch ohne dieses Gerät.', r.still_connected_ids || []);
-  h += '<p class="muted ins-note">' + (paths ? 'So wird gerechnet: HomeAtlas nimmt die eingetragenen Verbindungen und prüft, wer ohne dieses Gerät noch zum Internetzugang kommt. Abhängigkeiten zwischen Diensten (zum Beispiel eine Datenbank auf einem anderen Server) sind nicht erfasst.'
-    : 'Es ist kein Internetzugang, Router oder keine Firewall eingetragen. Deshalb zeigt HomeAtlas nur, was direkt angeschlossen ist.') +
-    (r.unassessed ? ` ${r.unassessed === 1 ? 'Ein Gerät hat' : r.unassessed + ' Geräte haben'} keine eingetragene Verbindung und ${r.unassessed === 1 ? 'lässt' : 'lassen'} sich nicht bewerten.` : '') + '</p>';
-  return h;
-}
-async function renderInsights() {
-  const generation = ++insightsGeneration;
-  main.innerHTML = '<div class="page"><h2>Dashboard</h2><p class="muted">Lade Infrastruktur…</p></div>';
-  try {
-    const [d,h,lg] = await Promise.all([api('GET','/api/insights/dashboard'),api('GET','/api/insights/history?limit=200'),api('GET','/api/lage').catch(() => null)]);
-    if (view !== 'insights' || generation !== insightsGeneration) return;
-    const name = id => S.devices.find(x => x.id === id)?.name || 'Gerät #' + id;
-    const cards = [['Geräte',d.devices],['Online',d.statuses.online || 0],['Offline',d.statuses.offline || 0],['Weitere Status',d.devices-(d.statuses.online||0)-(d.statuses.offline||0)],['Neue Funde',d.pending_discoveries],['Doppelte IPs',d.duplicate_ips.length]];
-    const pickable = S.devices.filter(x => x.type !== 'group').sort((a, b) => a.name.localeCompare(b.name, 'de'));
-    const off = pickable.filter(x => x.status === 'offline').slice(0, 6);
-    if (insPick && !dev(+insPick)) insPick = '';
-    main.innerHTML = '<div class="page"><div class="bar"><h2>Dashboard</h2><button class="btn" id="ins-refresh">Aktualisieren</button></div><div class="ins-grid">'+cards.map(([label,value])=>'<div class="ins-card"><span class="muted">'+esc(label)+'</span><strong>'+esc(String(value))+'</strong></div>').join('')+'</div>' + (lg && lg.areas.length ? '<h3 class="faint" style="margin:6px 0 8px">Lage nach Bereich</h3>' + lageHtml(lg) : '') + '<section class="ins-card"><h3>Potenzielle IP-Konflikte</h3>'+ (d.duplicate_ips.map(x=>'<p>'+esc(x.ip)+' · '+esc(x.device_ids.map(name).join(', '))+'</p>').join('') || '<p class="muted">Keine doppelten IPs gefunden.</p>')+'</section>' +
-      '<section class="ins-card"><h3>Was passiert, wenn ein Gerät ausfällt?</h3><p class="muted">Wähle ein Gerät aus. HomeAtlas zeigt, was mit ausfällt und was die Verbindung verliert.</p>' +
-      '<label class="ins-pick"><span>Gerät</span><select id="ins-device" class="inp"><option value="">Gerät auswählen …</option>' + pickable.map(x => `<option value="${Number(x.id)}"${String(x.id) === insPick ? ' selected' : ''}>${esc([x.name, TYPES[x.type], x.ip].filter(Boolean).join(' · '))}</option>`).join('') + '</select></label>' +
-      (off.length ? '<p class="ins-off"><span class="muted">Gerade nicht erreichbar:</span> ' + off.map(x => `<button class="btn sm" data-inspick="${x.id}"><span class="dot offline"></span> ${esc(x.name)}</button>`).join(' ') + '</p>' : '') +
-      '<div id="ins-impact" aria-live="polite"></div></section>' +
-      '<section class="ins-card"><h3>Letzte Änderungen</h3><div id="ins-hist">' + insHistory(h.events) + '</div></section></div>';
-    $('#ins-refresh').onclick = renderInsights;
-    $('#ins-hist').onclick = e => {
-      const f = e.target.closest('[data-insf]');
-      if (f) { insStore(f.dataset.insf); insMore = false; } else if (e.target.id === 'ins-more') insMore = true; else return;
-      $('#ins-hist').innerHTML = insHistory(h.events);
-    };
-    const select = $('#ins-device'), out = $('#ins-impact');
-    const run = async () => {
-      const id = insPick = select.value;
-      out.textContent = id ? 'Lade…' : '';
-      if (!id) return;
-      try {
-        const result = await api('GET','/api/insights/impact/'+encodeURIComponent(id));
-        if (!out.isConnected || select.value !== id) return;
-        out.innerHTML = insImpact(+id, result);
-      } catch(err) { if(out.isConnected && select.value===id) out.textContent=err.message; }
-    };
-    select.onchange = run;
-    comboize(select);
-    const cb = $('.ins-pick .cbin'); if (cb) cb.classList.add('inp');
-    main.querySelectorAll('[data-inspick]').forEach(b => b.onclick = () => { select.value = b.dataset.inspick; select.dispatchEvent(new Event('change', {bubbles: true})); });
-    if (insPick) run();
-  } catch(err) { if(view==='insights' && generation===insightsGeneration) main.textContent='Dashboard: '+err.message; }
-}
+// HomeAtlas – Kern: Konstanten, Zustand der Daten, Laden, Ansichtswechsel, kleine Helfer.
+import {hook, ui} from './zustand.js';
+
 /* HomeAtlas – Oberfläche. Kein Build-Schritt, reines JS + SVG. */
-'use strict';
+
 const PAL = {BG: '#0b0f15', PANEL: '#111821', CHIP: '#19222e', BORDER: '#253042', TEXT: '#e6edf3', MUTED: '#8d9aab',
   FAINT: '#5d6a7c', TRUNK: '#d5dde6', TRUNKB: '#3a475a', LINK: '#79c0ff', OK: '#3fb950', BAD: '#f85149'};
 const SPEED_W = {'100M': 1.4, '1G': 2.4, '2.5G': 3.8, '5G': 5.5, '10G': 8, '25G': 10, '40G': 12};
@@ -171,9 +58,9 @@ const lkName = (l, me) => { const k = lkOf(l); if (l.kind === 'cable' || !LK[l.k
 const BANDS = ['2,4 GHz', '5 GHz', '6 GHz', '2,4 + 5 GHz', '2,4 + 5 + 6 GHz'], SECS = ['WPA2', 'WPA2/WPA3', 'WPA3', 'WPA-Enterprise', 'offen'];
 const TAB = 30, PAD = 16, GAP = 10;
 
-let S = null, view = 'topo', sel = null, panelMode = null, vfilter = null, busy = false;
-let multi = new Set(), selMode = false;
-let cards = new Map(), cam = {x: 40, y: 60, k: 0.6}, camSet = false;
+let S = null; ui.view = 'topo'; ui.sel = null; ui.panelMode = null; ui.vfilter = null; ui.busy = false;
+let multi = new Set(); ui.selMode = false;
+ui.cards = new Map(); let cam = {x: 40, y: 60, k: 0.6}; ui.camSet = false;
 
 const $ = (s, r = document) => r.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
@@ -233,7 +120,7 @@ function roomUnit(id) {
   return d || null;
 }
 const allRooms = () => [...new Set(S.devices.map(d => (d.room || '').trim()).concat(S.racks.map(r => (r.location || '').trim())).filter(Boolean))].sort((a, b) => a.localeCompare(b));
-let viewMode = 'normal', roomIds = new Map(), floorFilter = null, floorBoxes = [];
+ui.viewMode = 'normal'; ui.roomIds = new Map(); ui.floorFilter = null; ui.floorBoxes = [];
 // Etagen: Räume sind Namen an Geräten und Racks, die Zuordnung zur Etage steht in der Tabelle rooms
 const NOFLOOR = 'Ohne Etage';
 const floorsSorted = () => [...(S.floors || [])].sort((a, b) => (a.sort || 0) - (b.sort || 0) || a.id - b.id);
@@ -248,14 +135,14 @@ function roomEntry(d) {
   const p = d.parent_id ? dev(d.parent_id) : null;
   return !p || p.type === 'group' || roomOf(d) !== roomOf(p);
 }
-const chipKids = c => viewMode === 'rooms' ? kidsOf(c.id).filter(k => !roomEntry(k)) : kidsOf(c.id);
+const chipKids = c => ui.viewMode === 'rooms' ? kidsOf(c.id).filter(k => !roomEntry(k)) : kidsOf(c.id);
 // Karte, zu der ein Gerät gehört: in der Raum-Ansicht die Raumkarte, sonst die Karte des obersten Geräts
 function topOf(id) {
   const t = topDev(id); if (!t) return null;
-  if (viewMode !== 'rooms') return t.id;
+  if (ui.viewMode !== 'rooms') return t.id;
   let e = dev(id), n = 0;
   while (e && !roomEntry(e) && e.parent_id && n++ < 10) e = dev(e.parent_id);
-  return roomIds.get(roomOf(e && roomEntry(e) ? e : (roomUnit(id) || t))) ?? t.id;
+  return ui.roomIds.get(roomOf(e && roomEntry(e) ? e : (roomUnit(id) || t))) ?? t.id;
 }
 // frühere Einstellungen aus LabVis übernehmen (einmalig)
 try { for (const k of ['nav', 'navgrp', 'roompos']) if (localStorage.getItem('labvis.' + k) !== null && localStorage.getItem('homeatlas.' + k) === null) { localStorage.setItem('homeatlas.' + k, localStorage.getItem('labvis.' + k)); localStorage.removeItem('labvis.' + k); } } catch (e) { /* ohne Speicher nichts zu übernehmen */ }
@@ -281,16 +168,16 @@ async function load(silent) {
     const r = await api('GET', '/api/state' + (silent && S && S.hash ? '?since=' + S.hash : ''));
     if (r.unchanged) {
       S.now = r.now;
-      if (!busy && sel && panelMode === 'device' && dev(sel)) showDevice(sel, true);   // „vor x min“ aktuell halten
+      if (!ui.busy && ui.sel && ui.panelMode === 'device' && dev(ui.sel)) hook.showDevice(ui.sel, true);   // „vor x min“ aktuell halten
       return;
     }
     S = r;
   } catch (e) { if (!silent) toast(e.message, true); return; }
   if (S.types) { TYPEDEF = Object.fromEntries(S.types.map(t => [t.key, t])); TYPES = Object.fromEntries(S.types.map(t => [t.key, t.label])); }
-  if (load.build && S.build !== load.build && panelMode !== 'form') { location.reload(); return; }
+  if (load.build && S.build !== load.build && ui.panelMode !== 'form') { location.reload(); return; }
   load.build = S.build;
   $('#title').textContent = S.settings.title || 'HomeAtlas';
-  renderNavLinks();
+  hook.renderNavLinks();
   $('#who').textContent = S.user; $('#whorole').textContent = {read: 'Lesen', write: 'Ändern', admin: 'Admin'}[S.role] || '';
   if (!$('#crumb').textContent) $('#crumb').textContent = 'Topologie';
   document.body.classList.toggle('ro', S.role === 'read');
@@ -299,14 +186,14 @@ async function load(silent) {
   $('#mbadge').textContent = S.checks.filter(isProblem).length || '';
   $('#scanstate').textContent = S.scanner.running ? `Scan ${S.scanner.running} · ${S.scanner.phase}` : '';
   for (const id of [...multi]) if (!dev(id)) multi.delete(id);
-  bulkBar();
-  if (busy) return;
+  hook.bulkBar();
+  if (ui.busy) return;
   render();
-  if (sel && panelMode === 'device' && dev(sel)) showDevice(sel, true);
+  if (ui.sel && ui.panelMode === 'device' && dev(ui.sel)) hook.showDevice(ui.sel, true);
 }
 function render() {
-  main.className = view === 'topo' ? 'canvas' : '';
-  ({insights: renderInsights, topo: renderTopo, monitor: renderMonitor, racks: renderRacks, nets: renderNets, ipam: renderIpam, types: renderTypes, finds: renderFinds, integ: renderInteg, system: renderSystem, services: renderServices, patch: renderPatch, tasks: renderTasks, backups: renderBackups})[view]();
+  main.className = ui.view === 'topo' ? 'canvas' : '';
+  ({insights: hook.renderInsights, topo: hook.renderTopo, monitor: hook.renderMonitor, racks: hook.renderRacks, nets: hook.renderNets, ipam: hook.renderIpam, types: hook.renderTypes, finds: hook.renderFinds, integ: hook.renderInteg, system: hook.renderSystem, services: hook.renderServices, patch: hook.renderPatch, tasks: hook.renderTasks, backups: hook.renderBackups})[ui.view]();
 }
 // Seitenmenü: am Desktop ein-/ausklappbar (gemerkt), am Handy als Schublade
 const navStore = v => { try { if (v === undefined) return localStorage.getItem('homeatlas.nav'); localStorage.setItem('homeatlas.nav', v); } catch (e) { /* ohne Speicher gilt die Wahl bis zum Neuladen */ } return null; };
@@ -316,16 +203,16 @@ function navMin(min) {
   $('#collapse').setAttribute('aria-expanded', String(!min)); $('#collapse .nl').textContent = min ? 'Ausklappen' : 'Einklappen';
 }
 navMin(navStore() === 'min');
-$('#collapse').addEventListener('click', () => { const min = !document.body.classList.contains('nav-min'); navMin(min); navStore(min ? 'min' : 'max'); if (view === 'topo' && S) setTimeout(fitView, 190); });
+$('#collapse').addEventListener('click', () => { const min = !document.body.classList.contains('nav-min'); navMin(min); navStore(min ? 'min' : 'max'); if (ui.view === 'topo' && S) setTimeout(hook.fitView, 190); });
 $('#burger').addEventListener('click', () => navDrawer(true));
 $('#shade').addEventListener('click', () => navDrawer(false));
 $('#side').addEventListener('click', e => {
   const b = e.target.closest('button[data-view]'); if (!b) return;
-  view = b.dataset.view;
+  ui.view = b.dataset.view;
   navDrawer(false);
   $('#crumb').textContent = $('.nl', b).textContent;
   document.querySelectorAll('#side button[data-view]').forEach(x => { x.classList.toggle('on', x === b); x.toggleAttribute('aria-current', x === b); });
-  closePanel(); render(); renderIpamNav();
+  hook.closePanel(); render(); hook.renderIpamNav();
 });
 
 // ------------------------------------------------------------ Text messen
@@ -351,3 +238,22 @@ const isNever = c => c.enabled && c.status === 'down' && !c.ever_up;
 const degraded = d => d.status === 'online' && S.checks.some(c => c.device_id === d.id && isProblem(c));
 const statusDot = (d, x, y, r = 4.5) => `<circle cx="${x}" cy="${y}" r="${r}" fill="${degraded(d) ? '#e3b341' : d.status === 'online' ? PAL.OK : d.status === 'offline' ? PAL.BAD : PAL.FAINT}"/>`;
 
+
+const wcol = l => { const w = wlan(l.wlan_id); return w && w.vlan_id ? vcol(w.vlan_id) : l.vlan_id ? vcol(l.vlan_id) : PAL.LINK; };
+
+const match = (q, ...vals) => { q = q.trim().toLowerCase(); return !q || q.split(/\s+/).every(w => vals.some(x => String(x ?? '').toLowerCase().includes(w))); };
+const searchBox = (id, val, ph) => `<input class="inp search" id="${id}" type="search" value="${esc(val)}" placeholder="${ph}" aria-label="${ph}" autocomplete="off">`;
+
+const STATUS = {online: 'online', offline: 'offline', unknown: 'unbekannt', pending: 'neu gefunden'};
+// ------------------------------------------------------------ Überwachung
+const MONDOT = {up: 'online', down: 'offline', unknown: ''};
+
+const svcIcon = s => iconUrl(s.icon || (s.host || s.name || 'globe').split('.')[0].toLowerCase());
+
+const stamp = t => t ? new Date(t * 1000).toLocaleString('de-DE', {day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit'}) : '';
+
+const AREA_LABEL = {network: 'Netzwerk', servers: 'Server', storage: 'Speicher', apps: 'Dienste', smarthome: 'Smarthome', clients: 'Endgeräte', other: 'Sonstiges'};
+
+const ro = () => S && S.role === 'read';
+
+export {$, ACCESS, AREA_LABEL, BANDS, GAP, IMG, IP4MODE, KINDS, LK, MONDOT, NOFLOOR, NOROOM, PAD, PAL, PASSIVE, S, SECS, SPEED_W, STATUS, T, TAB, TYPEDEF, TYPES, addrsOf, ago, allRooms, api, bt, bwTxt, cam, chipKids, dev, dropRoomPos, esc, fit, floorKey, floorOf, floorsSorted, icon, iconUrl, inVlan, int2ip, ip2int, isNet, isNever, isProblem, ispOf, kidsOf, liveOf, liveTxt, lkCol, lkName, lkOf, load, main, match, mbit, multi, navDrawer, onShelf, panel, render, ro, roomEntry, roomOf, roomPos, run, saveRoomPos, searchBox, shelfOf, ssidsOf, stamp, statusDot, svcIcon, toast, topOf, tw, typeIcon, typeOpts, vcol, vlan, vtag, wlan};

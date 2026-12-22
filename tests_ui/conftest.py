@@ -129,19 +129,19 @@ class Ui:
         self.page.fill("input[type=password]", u["password"])
         self.page.keyboard.press("Enter")
         self.page.wait_for_selector("#side button[data-view]")
-        self.page.wait_for_function("typeof S !== 'undefined' && !!S && Array.isArray(S.devices)")
+        self.page.wait_for_function("typeof HA !== 'undefined' && !!HA.S && Array.isArray(HA.S.devices)")
 
     def go(self, view):
         if self.page.evaluate("document.querySelector('#side').getBoundingClientRect().right <= 1"):
             self.page.click("#burger")                         # schmale Fenster: Menü erst öffnen
             self.page.wait_for_function("document.querySelector('#side').getBoundingClientRect().left >= 0")
         self.page.click(f'#side button[data-view="{view}"]')
-        self.page.wait_for_function("v => view === v", arg=view)
+        self.page.wait_for_function("v => HA.st.view === v", arg=view)
         self.page.wait_for_timeout(350)
         return self.page
 
     def reload_state(self):
-        self.page.evaluate("load(true)")
+        self.page.evaluate("HA.load(true)")
         self.page.wait_for_timeout(250)
 
     def overflow(self):

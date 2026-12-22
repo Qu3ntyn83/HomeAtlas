@@ -1,7 +1,19 @@
+// HomeAtlas – Aktionen: alles, was ein Klick auf data-act auslöst.
+import {ACT, ui} from './zustand.js';
+import {$, PAL, PASSIVE, S, STATUS, TYPEDEF, addrsOf, api, bt, cam, dev, dropRoomPos, esc, floorsSorted, kidsOf, load, main, multi, navDrawer, panel, render, run, shelfOf, toast, topOf, typeOpts, vlan, vtag, wlan} from './kern.js';
+import {applyCam, bulkBar, fitView, renderTopo, toggleMulti} from './topologie.js';
+import {closePanel, devOpts, deviceForm, linkForm, openForm, ppMap, ppN, ppSave, ppUsed, showDevice, showFloors, showLink, showRoom, vlanOpts} from './panel.js';
+import {fillNets, netFiltered, renderNets, staleList, vlanForm, wlanForm} from './racks-netze-funde.js';
+import {checkForm, monBody, monOpen} from './ueberwachung.js';
+import {SVC, TASKS, integForm, integPick, isLocal, patchPackages, publishForm, renderBackups, renderPatch, renderServices, renderTasks, svcForm, taskForm} from './dienste-patch-aufgaben.js';
+import {NOTI, loadAudit, loadBackups, loadKeys, loadNotifiers, loadSources, notiForm, renderSystem} from './system.js';
+import {ispForm, renderTypes, typeForm, uploadFiles} from './isp-typen.js';
+import {IPAM, SRC, ipamCell, ipamCellPanel, ipamDevName, ipamNames, ipamPick, ipamSlug, ipamWrite, loadIpam, renderIpam} from './ipam.js';
+import {navEditPanel, navForm} from './navlinks.js';
 // ------------------------------------------------------------ Aktionen
-const ACT = {
+Object.assign(ACT, {
   ctl: d => { const x = dev(+d.id), w = {start: 'starten', stop: 'stoppen', restart: 'neu starten'}[d.a]; if (!x || !confirm(`${x.name} jetzt ${w}?${d.a === 'start' ? '' : ' Dienste darauf sind kurz oder bis zum nächsten Start nicht erreichbar.'}`)) return;
-    run(async () => { const r = await api('POST', '/api/control/' + x.id, {action: d.a}); toast(`${x.name}: ${r.result}`); setTimeout(() => load(true).then(() => { if (sel === x.id) showDevice(x.id); }), 6000); }); },
+    run(async () => { const r = await api('POST', '/api/control/' + x.id, {action: d.a}); toast(`${x.name}: ${r.result}`); setTimeout(() => load(true).then(() => { if (ui.sel === x.id) showDevice(x.id); }), 6000); }); },
   bkRefresh: () => renderBackups(true),
   bkAssign: d => openForm(`${esc(d.l)} zuordnen`, [['device_id', 'Gerät', 'select', [['', '– automatisch –'], ...S.devices.filter(x => x.type !== 'group' && !PASSIVE.has(x.type)).sort((a, b) => a.name.localeCompare(b.name, 'de')).map(x => [x.id, x.name])]]], {device_id: d.d}, async v => { await api('POST', `/api/backupstate/${d.id}/assign`, v); renderBackups(true); }),
   srcRun: d => run(async () => { toast('Frage ab …'); const r = await api('POST', `/api/sources/${d.k}/run`, {}); await load(true); loadSources(); toast(r.result); }),
@@ -12,12 +24,12 @@ const ACT = {
   taskUndo: d => run(async () => { await api('POST', `/api/tasks/${d.id}/done`, {undo: true}); renderTasks(true); }, 'Wieder offen'),
   taskDel: d => { if (confirm('Aufgabe löschen?')) run(async () => { await api('DELETE', '/api/tasks/' + d.id); closePanel(); renderTasks(true); }, 'Gelöscht'); },
   taskPreset: d => run(async () => { await api('POST', '/api/tasks', {title: d.n, every_days: +d.d}); renderTasks(true); }, 'Aufgabe angelegt'),
-  taskDoneShow: () => { taskDone = !taskDone; renderTasks(true); },
+  taskDoneShow: () => { ui.taskDone = !ui.taskDone; renderTasks(true); },
   patchRefresh: () => renderPatch(true),
   patchPk: d => patchPackages(+d.id),
   patchAssign: d => openForm(`${esc(d.host)} zuordnen`, [['device_id', 'Gerät', 'select', S.devices.filter(x => x.type !== 'group' && !PASSIVE.has(x.type)).sort((a, b) => a.name.localeCompare(b.name, 'de')).map(x => [x.id, x.name])]], {}, async v => { await api('POST', `/api/reports/${d.id}/assign`, v); await load(true); renderPatch(true); }),
   patchDrop: d => { if (confirm(`Meldungen von „${d.host}“ verwerfen? Meldet sich der Rechner wieder, erscheint er erneut.`)) run(async () => { await api('DELETE', '/api/reports/' + d.id); renderPatch(true); }, 'Verworfen'); },
-  svcMode: d => { svcMode = d.m; try { localStorage.setItem('homeatlas.svcmode', svcMode); } catch (e) { /* gilt bis zum Neuladen */ } renderServices(true); },
+  svcMode: d => { ui.svcMode = d.m; try { localStorage.setItem('homeatlas.svcmode', ui.svcMode); } catch (e) { /* gilt bis zum Neuladen */ } renderServices(true); },
   svcNew: () => svcForm({}),
   svcPublish: () => publishForm(),
   nameNewCf: () => openForm('Öffentlicher DNS-Eintrag bei Cloudflare', [['name', 'Name', 'text', 'wiki.example.de'], ['rtype', 'Art', 'select', [['A', 'A: Name zeigt auf eine IPv4-Adresse'], ['AAAA', 'AAAA: Name zeigt auf eine IPv6-Adresse'], ['CNAME', 'CNAME: Name zeigt auf einen anderen Namen']]], ['value', 'Ziel', 'text', 'tunnel.example.net'], ['proxied', 'Über Cloudflare leiten (Proxy)', 'check']],
@@ -29,14 +41,14 @@ const ACT = {
   svcEdit: d => { const s = SVC && SVC.services.find(x => x.id === +d.id); if (s) svcForm(s); },
   svcDel: d => { if (confirm(`Dienst „${d.name}“ löschen? In Caddy, Pi-hole und Cloudflare ändert das nichts.`)) run(async () => { await api('DELETE', '/api/services/' + d.id); closePanel(); await load(true); renderServices(true); }, 'Gelöscht'); },
   delKey: d => { if (confirm(`Schlüssel „${d.name}“ löschen? Skripte, die ihn nutzen, kommen dann nicht mehr an HomeAtlas.`)) api('DELETE', '/api/auth/keys/' + d.id).then(() => { toast('Schlüssel gelöscht'); loadKeys(); loadAudit(); }, x => toast(x.message, true)); },
-  close: () => { navBack = false; closePanel(); },
-  ipamTab: d => { ipamTab = d.t; renderIpam(true); },
-  ipamNet: d => { ipamNet = d.v === 'all' ? 'all' : +d.v; navDrawer(false); renderIpam(true); main.scrollTop = 0; },
+  close: () => { ui.navBack = false; closePanel(); },
+  ipamTab: d => { ui.ipamTab = d.t; renderIpam(true); },
+  ipamNet: d => { ui.ipamNet = d.v === 'all' ? 'all' : +d.v; navDrawer(false); renderIpam(true); main.scrollTop = 0; },
   ipamMove: d => { const x = dev(+d.id); if (x && confirm(`${x.name}: Adresse von ${x.ip} auf ${d.ip} ändern?`)) run(async () => { await api('PUT', '/api/devices/' + x.id, {ip: d.ip}); await load(true); await loadIpam(false); }, 'Adresse übernommen'); },
   ipamNewNet: d => vlanForm({subnet: d.net, gateway: d.net.replace(/\.0\/24$/, '.1'), name: d.intf || ''}, async () => { await load(true); await loadIpam(true); }),
   ipamRefresh: () => { loadIpam(true); renderIpam(true); },
-  ipamDnsFilter: d => { ipamDnsFilter = d.f; renderIpam(true); },
-  ipamCellOpen: d => { if (view !== 'ipam') return; const [s] = ipamCell(d.ip); if (s && s.vlan_id !== ipamNet && ipamTab === 'addr') { ipamNet = s.vlan_id; renderIpam(true); } ipamCellPanel(d.ip); },
+  ipamDnsFilter: d => { ui.ipamDnsFilter = d.f; renderIpam(true); },
+  ipamCellOpen: d => { if (ui.view !== 'ipam') return; const [s] = ipamCell(d.ip); if (s && s.vlan_id !== ui.ipamNet && ui.ipamTab === 'addr') { ui.ipamNet = s.vlan_id; renderIpam(true); } ipamCellPanel(d.ip); },
   ipamCopy: d => { (navigator.clipboard ? navigator.clipboard.writeText(d.v) : Promise.reject()).then(() => toast(d.v + ' kopiert'), () => toast(d.v)); },
   ipamPick: (d, el) => { const id = +d.id; el.checked ? ipamPick.add(id) : ipamPick.delete(id); renderIpam(true); },
   ipamPickAll: (d, el) => { if (el.checked) main.querySelectorAll('[data-act=ipamPick]').forEach(n => ipamPick.add(+n.dataset.id)); else ipamPick.clear(); renderIpam(true); },
@@ -54,7 +66,7 @@ const ACT = {
     openForm('DNS-Eintrag für ' + esc(d.ip), [[['hostname', 'Hostname'], ['domain', 'Domain']], ['description', 'Beschreibung']],
       {hostname: ipamSlug(ipamDevName(d.ip, c)), domain: ipamNames._dom ?? IPAM.domain, description: 'HomeAtlas'},
       async data => { if (await ipamWrite('/api/ipam/dns', {op: 'add', items: [{...data, ip: d.ip}]}, 'DNS-Eintrag angelegt')) setTimeout(back, 0); else throw new Error('nicht angelegt'); });
-    ipamBack = back;
+    ui.ipamBack = back;
   },
   ipamResAdd: d => {
     const [, c] = ipamCell(d.ip), back = () => ipamCellPanel(d.ip);
@@ -62,14 +74,14 @@ const ACT = {
       {mac: d.mac, hostname: ipamSlug(ipamDevName(d.ip, c)), description: 'HomeAtlas'},
       async data => { if (await ipamWrite('/api/ipam/dhcp', {op: 'add', ip: d.ip, ...data, domain: ipamNames._dom ?? IPAM.domain}, `Reservierung in ${SRC[IPAM.dhcp_target]} angelegt`)) setTimeout(back, 0); else throw new Error('nicht angelegt'); },
       `<div class="hint" style="margin-top:12px;font-size:12.5px">Wird in ${SRC[IPAM.dhcp_target]} angelegt. Das Gerät bekommt die Adresse beim nächsten Erneuern seiner Lease.</div>`);
-    ipamBack = back;
+    ui.ipamBack = back;
   },
   ipamResDel: d => { if (confirm(`DHCP-Reservierung für ${d.ip} löschen?`)) ipamWrite('/api/ipam/dhcp', {op: 'del', uuid: d.u}, 'Reservierung gelöscht'); },
   ipamNewDev: d => {
     const [s, c] = ipamCell(d.ip), mac = c && ((c.arp && c.arp.mac) || (c.lease && c.lease.mac) || (c.res && c.res.mac)) || '';
     deviceForm({type: 'other', ip: d.ip, mac, name: ipamDevName(d.ip, c), hostname: ipamDevName(d.ip, c), vlan_id: s ? s.vlan_id : '', rack_height: 1});
   },
-  ipamShow: d => { const b = $('#side [data-view=ipam]'); b.click(); ipamTab = 'addr'; ipamCellIp = d.ip; const go = () => { if (IPAM) ACT.ipamCellOpen({ip: d.ip}); else setTimeout(go, 200); }; go(); },
+  ipamShow: d => { const b = $('#side [data-view=ipam]'); b.click(); ui.ipamTab = 'addr'; ui.ipamCellIp = d.ip; const go = () => { if (IPAM) ACT.ipamCellOpen({ip: d.ip}); else setTimeout(go, 200); }; go(); },
   ispEdit: d => ispForm(dev(+d.id)),
   ispLink: d => {
     const net = dev(+d.id), cand = S.devices.filter(x => ['firewall', 'router'].includes(bt(x.type))).sort((a, b) => (bt(a.type) === 'router') - (bt(b.type) === 'router'));
@@ -84,24 +96,24 @@ const ACT = {
   },
   iconPick: () => { const f = document.createElement('input'); f.type = 'file'; f.multiple = true; f.accept = '.svg,.png,.webp,.jpg,.jpeg'; f.onchange = () => uploadFiles([...f.files]); f.click(); },
   iconDel: d => { if (confirm(`Icon „${d.n}“ löschen?${+d.u ? `\nEs wird ${d.u}× verwendet – dort erscheint wieder das Standard-Symbol.` : ''}`)) run(async () => { await api('DELETE', '/api/icons/' + encodeURIComponent(d.n)); await load(true); renderTypes(); }, 'Icon gelöscht'); },
-  goTypes: () => { view = 'types'; document.querySelectorAll('#side button[data-view]').forEach(x => { const on = x.dataset.view === 'system'; x.classList.toggle('on', on); x.toggleAttribute('aria-current', on); }); $('#crumb').textContent = 'Gerätetypen & Icons'; closePanel(); render(); main.scrollTop = 0; },
+  goTypes: () => { ui.view = 'types'; document.querySelectorAll('#side button[data-view]').forEach(x => { const on = x.dataset.view === 'system'; x.classList.toggle('on', on); x.toggleAttribute('aria-current', on); }); $('#crumb').textContent = 'Gerätetypen & Icons'; closePanel(); render(); main.scrollTop = 0; },
   navEdit: () => navEditPanel(),
   newNav: () => navForm({}),
   editNav: d => navForm(S.navlinks.find(l => l.id === +d.id)),
   delNav: d => { const l = S.navlinks.find(x => x.id === +d.id); if (confirm(`Link „${l.label}“ aus dem Menü entfernen?`)) run(async () => { await api('DELETE', '/api/navlinks/' + l.id); await load(true); navEditPanel(); }); },
-  cancel: () => { if (ipamBack) { const b = ipamBack; ipamBack = null; b(); } else if (navBack) { navBack = false; navEditPanel(); } else if (sel && dev(sel)) showDevice(sel); else closePanel(); },
+  cancel: () => { if (ui.ipamBack) { const b = ui.ipamBack; ui.ipamBack = null; b(); } else if (ui.navBack) { ui.navBack = false; navEditPanel(); } else if (ui.sel && dev(ui.sel)) showDevice(ui.sel); else closePanel(); },
   show: d => { const x = dev(+d.id); if (x) showDevice(x.id); },
   goFinds: () => $('#tabs [data-view="finds"]').click(),
   fit: fitView,
   relayout: () => {
     if (!confirm('Alle Karten neu anordnen? Deine Positionen gehen verloren.')) return;
-    if (viewMode === 'rooms') { try { localStorage.removeItem('homeatlas.roompos'); } catch (e) { /* egal */ } } else for (const c of cards.values()) { c.x = null; c.d.x = null; }
+    if (ui.viewMode === 'rooms') { try { localStorage.removeItem('homeatlas.roompos'); } catch (e) { /* egal */ } } else for (const c of ui.cards.values()) { c.x = null; c.d.x = null; }
     renderTopo(); fitView();
   },
-  viewMode: d => { viewMode = d.m; closePanel(); renderTopo(); fitView(); },
-  floorFilter: d => { floorFilter = d.id === '' ? null : +d.id; closePanel(); renderTopo(); fitView(); },
+  viewMode: d => { ui.viewMode = d.m; closePanel(); renderTopo(); fitView(); },
+  floorFilter: d => { ui.floorFilter = d.id === '' ? null : +d.id; closePanel(); renderTopo(); fitView(); },
   floors: () => showFloors(),
-  bundle: () => { bundleOn = !bundleOn; try { localStorage.setItem('homeatlas.bundle', bundleOn ? '1' : '0'); } catch (e) { /* gilt dann nur bis zum Neuladen */ } if (panelMode === 'bundle') closePanel(); renderTopo(); },
+  bundle: () => { ui.bundleOn = !ui.bundleOn; try { localStorage.setItem('homeatlas.bundle', ui.bundleOn ? '1' : '0'); } catch (e) { /* gilt dann nur bis zum Neuladen */ } if (ui.panelMode === 'bundle') closePanel(); renderTopo(); },
   backupNow: async () => { try { toast('Sichere …'); const r = await api('POST', '/api/backups'); toast('Gesichert: ' + r.name); loadBackups(); } catch (e) { toast(e.message, true); } },
   backupDel: async d => { if (!confirm('Diese Sicherung löschen?')) return; try { await api('DELETE', '/api/backups/' + encodeURIComponent(d.name)); toast('Gelöscht'); loadBackups(); } catch (e) { toast(e.message, true); } },
   showRoom: d => showRoom(d.name),
@@ -113,27 +125,27 @@ const ACT = {
     [fl[i], fl[j]] = [fl[j], fl[i]]; dropRoomPos(null); run(async () => { for (const [k, f] of fl.entries()) if (f.sort !== k + 1) await api('PUT', '/api/floors/' + f.id, {sort: k + 1}); await load(); showFloors(); }); },
   floorDel: d => { const f = S.floors.find(x => x.id === +d.id); if (!f) return; const n = (S.rooms || []).filter(r => r.floor_id === f.id).length;
     if (!confirm(`Etage „${f.name}“ löschen?${n ? ` ${n} ${n === 1 ? 'Raum steht' : 'Räume stehen'} danach ohne Etage da.` : ''}`)) return;
-    if (floorFilter === f.id) floorFilter = null; run(async () => { await api('DELETE', '/api/floors/' + f.id); dropRoomPos((S.rooms || []).filter(r => r.floor_id === f.id).map(r => r.name)); await load(); showFloors(); }, 'Etage gelöscht'); },
-  vfilter: d => { vfilter = vfilter === +d.id ? null : +d.id; renderTopo(); },
+    if (ui.floorFilter === f.id) ui.floorFilter = null; run(async () => { await api('DELETE', '/api/floors/' + f.id); dropRoomPos((S.rooms || []).filter(r => r.floor_id === f.id).map(r => r.name)); await load(); showFloors(); }, 'Etage gelöscht'); },
+  vfilter: d => { ui.vfilter = ui.vfilter === +d.id ? null : +d.id; renderTopo(); },
   newDevice: d => deviceForm({type: d.parent ? 'container' : 'server', parent_id: d.parent || '', rack_height: 1}),
   editDevice: d => deviceForm(dev(+d.id)),
   delDevice: d => { const x = dev(+d.id), n = kidsOf(x.id).length; if (confirm(x.type === 'group' ? `Bereich „${x.name}“ auflösen? Die ${n} Geräte darin bleiben erhalten.` : `„${x.name}“${n ? ` samt ${n} enthaltenen Einträgen` : ''} löschen?`)) { closePanel(); run(() => api('DELETE', '/api/devices/' + x.id)); } },
-  addAddr: d => { const x = dev(+d.id); sel = x.id; openForm('Weitere Adresse', [[['ip', 'IP-Adresse'], ['mac', 'MAC-Adresse']],
+  addAddr: d => { const x = dev(+d.id); ui.sel = x.id; openForm('Weitere Adresse', [[['ip', 'IP-Adresse'], ['mac', 'MAC-Adresse']],
     ['label', 'Bezeichnung (z. B. eth1, Storage-Netz)'], ['note', 'Notiz', 'area'], ['vlan_id', 'Netzwerk (leer = automatisch nach Subnetz)', 'select', vlanOpts()]], {},
     data => api('POST', `/api/devices/${x.id}/addrs`, data), '', true); },
-  editAddr: d => { const x = dev(+d.id), a = addrsOf(x)[+d.idx]; sel = x.id; openForm(`Adresse ${esc(a.ip || a.mac)}`, [[['ip', 'IP-Adresse'], ['mac', 'MAC-Adresse']],
+  editAddr: d => { const x = dev(+d.id), a = addrsOf(x)[+d.idx]; ui.sel = x.id; openForm(`Adresse ${esc(a.ip || a.mac)}`, [[['ip', 'IP-Adresse'], ['mac', 'MAC-Adresse']],
     ['label', 'Bezeichnung (z. B. eth1, Storage-Netz)'], ['note', 'Notiz', 'area'], ['vlan_id', 'Netzwerk (leer = automatisch nach Subnetz)', 'select', vlanOpts()]], a,
     data => api('PUT', `/api/devices/${x.id}/addrs/${d.idx}`, data), '', true); },
-  editPrimary: d => { const x = dev(+d.id), m = x.meta || {}; sel = x.id; openForm(`Hauptadresse ${esc(x.ip || x.mac || '')}`,
+  editPrimary: d => { const x = dev(+d.id), m = x.meta || {}; ui.sel = x.id; openForm(`Hauptadresse ${esc(x.ip || x.mac || '')}`,
     [['label', 'Bezeichnung (z. B. eth0, Verwaltung)'], ['note', 'Notiz', 'area']], {label: m.primary_label, note: m.primary_note},
     data => api('PUT', '/api/devices/' + x.id, {meta: {primary_label: data.label || null, primary_note: data.note || null}}), '', true); },
-  editMemo: d => { const x = dev(+d.id); sel = x.id; openForm(`Notizen zu ${esc(x.name)}`, [['memo', 'Notizen', 'area'], ['memo_show', 'Auf der Karte anzeigen', 'check']],
+  editMemo: d => { const x = dev(+d.id); ui.sel = x.id; openForm(`Notizen zu ${esc(x.name)}`, [['memo', 'Notizen', 'area'], ['memo_show', 'Auf der Karte anzeigen', 'check']],
     {memo: x.memo, memo_show: x.memo_show}, data => api('PUT', '/api/devices/' + x.id, data), '', true); },
   memoToggle: d => { const x = dev(+d.id); run(() => api('PUT', '/api/devices/' + x.id, {memo_show: x.memo_show ? 0 : 1})); },
   addrPrimary: d => run(() => api('POST', `/api/devices/${d.id}/addrs/${d.idx}/primary`), 'Hauptadresse gewechselt'),
   delAddr: d => { if (confirm('Adresse entfernen? Beim nächsten Scan taucht sie wieder als Fund auf.')) run(() => api('DELETE', `/api/devices/${d.id}/addrs/${d.idx}`)); },
   merge: d => {
-    const x = dev(+d.id); sel = x.id;
+    const x = dev(+d.id); ui.sel = x.id;
     const cand = S.devices.filter(o => o.id !== x.id && !['app', 'service', 'internet'].includes(o.type)).map(o => [o.id, o.name + (o.ip ? ' · ' + o.ip : '')]);
     if (!cand.length) return toast('Kein zweites Gerät vorhanden');
     openForm(`„${esc(x.name)}“ zusammenführen`, [['other_id', 'Dieses Gerät geht in „' + esc(x.name) + '“ auf', 'select', cand]], {},
@@ -147,8 +159,8 @@ const ACT = {
     openForm(`${esc(f.ip)} hinzufügen zu`, [['device_id', 'Gerät', 'select', cand]], {},
       async data => { await api('POST', `/api/devices/${data.device_id}/attach/${f.id}`); });
   },
-  netMode: d => { netMode = d.m; renderNets(); },
-  netSort: d => { netSort = netSort.k === d.k ? {k: d.k, dir: -netSort.dir} : {k: d.k, dir: 1}; fillNets(); },
+  netMode: d => { ui.netMode = d.m; renderNets(); },
+  netSort: d => { ui.netSort = ui.netSort.k === d.k ? {k: d.k, dir: -ui.netSort.dir} : {k: d.k, dir: 1}; fillNets(); },
   netCsv: () => {
     const q = x => '"' + String(x ?? '').replace(/"/g, '""') + '"';
     const lines = [['Status', 'IP', 'Gerät', 'Hostname', 'Typ', 'Raum', 'MAC', 'Hersteller', 'VLAN', 'Netzwerk'].map(q).join(';'),
@@ -157,17 +169,17 @@ const ACT = {
     a.href = URL.createObjectURL(new Blob(['\ufeff' + lines.join('\r\n')], {type: 'text/csv'})); a.download = 'homeatlas-adressen.csv'; a.click();
   },
   jump: d => {
-    const x = dev(+d.id), c = cards.get(topOf(x.id)); if (!c) return;
+    const x = dev(+d.id), c = ui.cards.get(topOf(x.id)); if (!c) return;
     cam.k = Math.max(cam.k, 0.75); cam.x = main.clientWidth / 2 - (c.x + c.w / 2) * cam.k; cam.y = main.clientHeight / 2 - (c.y + Math.min(c.h, 300) / 2) * cam.k;
     applyCam(); $('#tres').hidden = true; $('#topoq').value = ''; showDevice(x.id);
   },
   newWlan: () => wlanForm({}),
   editWlan: d => wlanForm(wlan(+d.id)),
   delWlan: d => { if (confirm('WLAN löschen? Geräte und Verbindungen bleiben erhalten.')) { closePanel(); run(() => api('DELETE', '/api/wlans/' + d.id)); } },
-  selMode: () => { selMode = !selMode; if (!selMode) multi.clear(); bulkBar(); renderTopo(); },
+  selMode: () => { ui.selMode = !ui.selMode; if (!ui.selMode) multi.clear(); bulkBar(); renderTopo(); },
   rowSel: d => toggleMulti(+d.id),
   rowAll: (d, el) => { const ids = [...new Set(netFiltered().filter(r => r.id).map(r => r.id))]; for (const id of ids) if (multi.has(id) !== el.checked) toggleMulti(id); },
-  bulkClear: () => { multi.clear(); selMode = false; bulkBar(); render(); },
+  bulkClear: () => { multi.clear(); ui.selMode = false; bulkBar(); render(); },
   bulkDel: () => {
     const ids = [...multi], kids = ids.reduce((a, id) => a + kidsOf(id).filter(k => !multi.has(k.id)).length, 0);
     if (!confirm(`${ids.length} Geräte${kids ? ` samt ${kids} enthaltenen Einträgen` : ''} löschen?`)) return;
@@ -198,7 +210,7 @@ const ACT = {
   shelfAdd: d => {
     const sh = dev(+d.id), free = S.devices.filter(x => !x.parent_id && !x.rack_id && !shelfOf(x) && !PASSIVE.has(x.type) && x.type !== 'group');
     if (!free.length) return toast('Kein freies Gerät vorhanden');
-    sel = sh.id;
+    ui.sel = sh.id;
     openForm(`Auf „${esc(sh.name)}“ stellen`, [['dev', 'Gerät', 'select', free.map(x => [x.id, x.name])]], {}, data => api('PUT', '/api/devices/' + data.dev, {meta: {shelf: sh.id}}), '', true);
   },
   shelfRemove: d => run(() => api('PUT', '/api/devices/' + d.id, {meta: {shelf: null}})),
@@ -210,10 +222,10 @@ const ACT = {
       {label: e.label || '', dev: e.dev || '', sw: e.sw || '', sw_port: e.sw_port || '', note: e.note || ''}, async data => {
         const v = {label: (data.label || '').trim(), dev: data.dev ? +data.dev : null, sw: data.sw ? +data.sw : null, sw_port: (data.sw_port || '').trim(), note: (data.note || '').trim()};
         if (ppUsed(v)) pm[k] = Object.fromEntries(Object.entries(v).filter(([, x]) => x)); else delete pm[k];
-        await ppSave(p, pm); sel = p.id;
+        await ppSave(p, pm); ui.sel = p.id;
       }, ppUsed(e) ? `<button class="btn" type="button" data-act="ppClear" data-id="${p.id}" data-port="${k}">Port leeren</button>` : '', true);
   },
-  ppClear: d => { const p = dev(+d.id), pm = {...ppMap(p)}; delete pm[+d.port]; sel = p.id; run(() => ppSave(p, pm), 'Port geleert').then(() => showDevice(p.id)); },
+  ppClear: d => { const p = dev(+d.id), pm = {...ppMap(p)}; delete pm[+d.port]; ui.sel = p.id; run(() => ppSave(p, pm), 'Port geleert').then(() => showDevice(p.id)); },
   ppBulk: d => {
     const p = dev(+d.id), pm = ppMap(p), n = ppN(p);
     const text = Array.from({length: n}, (_, i) => i + 1).map(k => `${k}: ${(pm[k] || {}).label || ''}`).join('\n');
@@ -225,17 +237,17 @@ const ACT = {
         const e = {...(next[k] || {}), label: m[2].trim()}; if (!e.label) delete e.label;
         if (ppUsed(e)) next[k] = e; else delete next[k];
       }
-      await ppSave(p, next); sel = p.id;
+      await ppSave(p, next); ui.sel = p.id;
     }, '', true);
     const ta = $('[name=list]', panel); if (ta) ta.rows = Math.min(24, n + 1);
   },
   ppPorts: d => { const n = prompt('Anzahl der Ports (1–96):', (dev(+d.id).meta || {}).ports_n || 24); if (n) run(() => api('PUT', '/api/devices/' + d.id, {meta: {ports_n: Math.min(96, Math.max(1, +n || 24))}})); },
   newGroup: () => openForm('Neuer Bereich', [['name', 'Name (z. B. Smarthome-Lampen)'], ['note', 'Beschreibung'], ['vlan_id', 'Netzwerk (für die Rahmenfarbe)', 'select', vlanOpts()], ['icon', 'Icon']],
-    {icon: 'type-group'}, async data => { if (!data.name) throw new Error('Name fehlt'); sel = (await api('POST', '/api/devices', {...data, type: 'group'})).id; }, '', true),
+    {icon: 'type-group'}, async data => { if (!data.name) throw new Error('Name fehlt'); ui.sel = (await api('POST', '/api/devices', {...data, type: 'group'})).id; }, '', true),
   groupAdd: d => {
     const g = dev(+d.id), cand = S.devices.filter(x => !x.parent_id && x.id !== g.id && x.type !== 'group' && !PASSIVE.has(x.type) && x.type !== 'internet');
     if (!cand.length) return toast('Keine eigenständigen Geräte vorhanden');
-    sel = g.id;
+    ui.sel = g.id;
     openForm(`Zu „${esc(g.name)}“ hinzufügen`, [['ids', 'Geräte (Mehrfachauswahl)', 'multi', cand.map(x => [x.id, x.name + (x.ip ? ' · ' + x.ip : '')])]], {ids: []},
       async data => { if (!data.ids.length) throw new Error('Kein Gerät gewählt'); for (const id of data.ids) await api('PUT', '/api/devices/' + id, {parent_id: g.id}); }, '', true);
   },
@@ -248,17 +260,17 @@ const ACT = {
         if (data.target === 'new') { if (!data.gname) throw new Error('Name für den neuen Bereich fehlt'); gid = (await api('POST', '/api/devices', {name: data.gname, type: 'group', icon: 'type-group'})).id; }
         let fail = 0;
         for (const id of ids) await api('PUT', '/api/devices/' + id, {parent_id: gid}).catch(() => { fail++; });
-        multi.clear(); selMode = false;
+        multi.clear(); ui.selMode = false;
         if (fail) throw new Error(`${fail} Geräte ließen sich nicht verschieben`);
       });
     const f = n => $(`[name=${n}]`, panel), sync = () => { f('gname').closest('label').hidden = f('target').value !== 'new'; };
     f('target').addEventListener('change', sync); sync();
   },
-  delNever: () => { if (confirm('Alle Checks entfernen, die noch nie erreichbar waren?')) { MON = null; run(async () => { const r = await api('DELETE', '/api/monitor/never'); setTimeout(() => toast(`${r.removed} Checks entfernt`), 50); }); } },
+  delNever: () => { if (confirm('Alle Checks entfernen, die noch nie erreichbar waren?')) { ui.MON = null; run(async () => { const r = await api('DELETE', '/api/monitor/never'); setTimeout(() => toast(`${r.removed} Checks entfernt`), 50); }); } },
   monArea: d => { monOpen.add(d.k); $('#monbody').innerHTML = monBody(); },
   newCheck: d => { const x = d.dev ? dev(+d.dev) : null; checkForm({device_id: x ? x.id : '', kind: 'ping', target: x ? (x.ip || x.hostname || '') : '', interval_s: 60, enabled: 1}); },
-  editCheck: d => { const c = (MON && MON.checks.find(x => x.id === +d.id)) || S.checks.find(x => x.id === +d.id); if (c) checkForm({...c, device: (dev(c.device_id) || {}).name}); },
-  delCheck: d => { if (confirm('Check samt Verlauf löschen?')) { closePanel(); MON = null; run(() => api('DELETE', '/api/monitor/checks/' + d.id)); } },
+  editCheck: d => { const c = (ui.MON && ui.MON.checks.find(x => x.id === +d.id)) || S.checks.find(x => x.id === +d.id); if (c) checkForm({...c, device: (dev(c.device_id) || {}).name}); },
+  delCheck: d => { if (confirm('Check samt Verlauf löschen?')) { closePanel(); ui.MON = null; run(() => api('DELETE', '/api/monitor/checks/' + d.id)); } },
   runCheck: async d => { try { toast('Prüfe …'); const r = await api('POST', `/api/monitor/checks/${d.id}/run`); toast(r.last_error ? 'Fehlgeschlagen: ' + r.last_error : `In Ordnung${r.last_ms != null ? ' · ' + Math.round(r.last_ms) + ' ms' : ''}`, !!r.last_error); load(true); } catch (e) { toast(e.message, true); } },
   genChecks: async () => {
     let p; try { p = await api('GET', '/api/monitor/plan'); } catch (e) { return toast(e.message, true); }
@@ -267,7 +279,7 @@ const ACT = {
     const on = new Set(['network', 'servers', 'storage', 'apps']);
     openForm('Checks aus der Dokumentation', Object.entries(p.areas).filter(([k]) => p.new[k]).map(([k, n]) => ['a_' + k, `${n} · ${p.new[k]} ${p.new[k] === 1 ? 'neuer Check' : 'neue Checks'}`, 'check']),
       Object.fromEntries(Object.keys(p.areas).map(k => ['a_' + k, on.has(k) ? 1 : 0])),
-      async data => { const areas = Object.keys(data).filter(k => data[k]).map(k => k.slice(2)); const r = await api('POST', '/api/monitor/generate', {areas}); MON = null; setTimeout(() => toast(`${r.created} Checks angelegt – erste Ergebnisse in wenigen Sekunden`), 50); },
+      async data => { const areas = Object.keys(data).filter(k => data[k]).map(k => k.slice(2)); const r = await api('POST', '/api/monitor/generate', {areas}); ui.MON = null; setTimeout(() => toast(`${r.created} Checks angelegt – erste Ergebnisse in wenigen Sekunden`), 50); },
       '<p class="muted" style="flex-basis:100%;font-size:12.5px;margin:6px 0 0">Je Gerät mit IP ein Ping, je bekanntem Dienst-Port ein Port-Check, je Weboberfläche ein HTTP-Check. Vorhandene Checks bleiben unverändert; Clients und Rack-Platzhalter werden nie überwacht.</p>');
   },
   testNotify: async () => { try { const r = await api('POST', '/api/monitor/test-notify'); toast(`Testmeldung an ${r.sent} ${r.sent === 1 ? 'Ziel' : 'Ziele'} gesendet`); } catch (e) { toast(e.message, true); } },
@@ -327,12 +339,12 @@ const ACT = {
       const text = await f.files[0].text();
       if (d.kind === 'restore' && !confirm('Alle vorhandenen Daten ersetzen?')) return;
       run(() => d.kind === 'restore' ? api('POST', '/api/restore/all', JSON.parse(text)) : api('POST', '/api/import/inventory', text, true), 'Importiert');
-      camSet = false;
+      ui.camSet = false;
     };
     f.click();
   },
   svgExport: async () => {
-    const svg = $('#svg').cloneNode(true), cs = [...cards.values()];
+    const svg = $('#svg').cloneNode(true), cs = [...ui.cards.values()];
     const x0 = Math.min(...cs.map(c => c.x)) - 40, y0 = Math.min(...cs.map(c => c.y)) - 40;
     const w = Math.max(...cs.map(c => c.x + c.w)) + 40 - x0, h = Math.max(...cs.map(c => c.y + c.h)) + 40 - y0;
     svg.querySelector('#world').setAttribute('transform', `translate(${-x0},${-y0})`);
@@ -347,5 +359,5 @@ const ACT = {
     a.href = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(svg)], {type: 'image/svg+xml'}));
     a.download = 'homelab.svg'; a.click();
   },
-};
+});
 document.addEventListener('keydown', e => { if (e.key === 'Escape') navDrawer(false); });

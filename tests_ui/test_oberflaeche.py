@@ -30,8 +30,8 @@ def test_topologie_buendelt_und_merkt_den_schalter(ui, lab):
     page.wait_for_timeout(200)
     assert count("#links .bundle") == 0 and count("#links .link") == bundled + 5
     page.reload()
-    page.wait_for_function("typeof S !== 'undefined' && !!S && Array.isArray(S.devices)")
-    assert page.evaluate("bundleOn") is False                                        # gilt je Browser weiter
+    page.wait_for_function("typeof HA !== 'undefined' && !!HA.S && Array.isArray(HA.S.devices)")
+    assert page.evaluate("HA.st.bundleOn") is False                                        # gilt je Browser weiter
     page.click('[data-act="bundle"]')
     page.wait_for_timeout(200)
     assert count("#links .bundle") == 1
@@ -43,30 +43,30 @@ def test_buendel_listet_einzelverbindungen_und_gewaehltes_geraet_bekommt_eigene_
     page.mouse.click(x, y)
     page.wait_for_selector("#panel h2")
     assert "6 Verbindungen" in page.inner_text("#panel h2")
-    page.evaluate("closePanel()")
-    page.evaluate(f"ACT.show({{id: {lab['Lampe 3']}}})")
+    page.evaluate("HA.hook.closePanel()")
+    page.evaluate(f"HA.ACT.show({{id: {lab['Lampe 3']}}})")
     page.wait_for_timeout(250)
     assert page.locator("#links .link.own").count() == 1
     assert "5× WLAN" in page.locator("#links .bundle text").first.text_content()
-    page.evaluate("closePanel()")
+    page.evaluate("HA.hook.closePanel()")
     page.wait_for_timeout(200)
     assert page.locator("#links .link.own").count() == 0
 
 
 def test_geraet_anlegen_bearbeiten_loeschen(ui, lab):
     page = ui.go("topo")
-    page.evaluate("ACT.show({id: %d})" % lab["PC"])
+    page.evaluate("HA.ACT.show({id: %d})" % lab["PC"])
     page.wait_for_selector("#panel")
     page.click('#panel button:has-text("Bearbeiten")')
     page.fill("#panel [name=note]", "steht im Büro")
     page.click("#panel button[type=submit]")
-    page.wait_for_function("id => (S.devices.find(d => d.id === id) || {}).note === 'steht im Büro'", arg=lab["PC"])
+    page.wait_for_function("id => (HA.S.devices.find(d => d.id === id) || {}).note === 'steht im Büro'", arg=lab["PC"])
     new = ui.app.device(name="Wegwerfgerät", type="client")
     ui.reload_state()
-    assert page.evaluate("id => !!S.devices.find(d => d.id === id)", new)
+    assert page.evaluate("id => !!HA.S.devices.find(d => d.id === id)", new)
     ui.app.api.delete(f"/api/devices/{new}")
     ui.reload_state()
-    assert not page.evaluate("id => !!S.devices.find(d => d.id === id)", new)
+    assert not page.evaluate("id => !!HA.S.devices.find(d => d.id === id)", new)
 
 
 def test_dashboard_saetze_und_ausfallpruefung(ui, lab):
@@ -155,3 +155,38 @@ def test_nur_lesen_sieht_keine_schreibknoepfe(browser, app, lab):
     finally:
         ui.close()
     assert not ui.errors, ui.errors
+
+
+GEFAEHRLICH = ("del", "sync", "run", "ctl", "done", "drop", "skip", "cleanup", "scan", "export", "restore", "logout", "undo", "approve", "reject",
+               "ignore", "backup", "clear", "bulk", "merge", "import", "preset", "test", "push", "remove", "reset", "upload", "relayout")
+
+
+@pytest.mark.parametrize("view", VIEWS)
+def test_alle_ungefaehrlichen_knoepfe_ohne_skriptfehler(ui, lab, view):
+    """Klickt in jeder Ansicht jeden Knopf, der nichts löscht oder auslöst, und schließt das Panel wieder.
+    Findet Tippfehler und vergessene Importe in Code, den sonst kein Test erreicht."""
+    page = ui.go(view)
+    acts = page.evaluate("[...new Set([...document.querySelectorAll('#main [data-act], #vbar [data-act], #tools [data-act]')]"
+                         ".filter(b => b.offsetParent !== null).map(b => b.dataset.act))]")
+    acts = [a for a in acts if not any(g in a.lower() for g in GEFAEHRLICH)]
+    for act in acts:
+        b = page.locator(f'#main [data-act="{act}"], #vbar [data-act="{act}"], #tools [data-act="{act}"]').first
+        if not b.count() or not b.is_visible():
+            continue
+        b.click(timeout=3000, no_wait_after=True)
+        page.wait_for_timeout(120)
+        assert not ui.errors, f"{view}: Klick auf {act}: {ui.errors}"
+        page.evaluate("HA.hook.closePanel()")
+        if page.evaluate("HA.st.view") != view:
+            ui.go(view)
+    # dazu: jedes Gerät einmal öffnen und das Bearbeiten-Formular aufmachen
+    if view == "topo":
+        for name in ("Firewall", "Host", "VM Docker", "NAS", "Smarthome", "Lampe 1"):
+            page.evaluate("id => HA.ACT.show({id})", lab[name])
+            page.wait_for_timeout(100)
+            edit = page.locator('#panel button:has-text("Bearbeiten")')
+            if edit.count():
+                edit.first.click()
+                page.wait_for_timeout(100)
+            page.evaluate("HA.hook.closePanel()")
+        assert not ui.errors, ui.errors
