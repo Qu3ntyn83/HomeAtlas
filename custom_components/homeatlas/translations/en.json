@@ -1,0 +1,78 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect HomeAtlas",
+        "description": "Address of HomeAtlas and an API key with the \"read\" right (HomeAtlas: System → API keys).",
+        "data": {
+          "url": "Address",
+          "token": "API key"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "HomeAtlas cannot be reached at this address.",
+      "invalid_auth": "The API key was rejected. It needs the \"read\" right.",
+      "invalid_url": "The address must start with http:// or https://."
+    },
+    "abort": {
+      "already_configured": "This HomeAtlas is already set up."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "level": {
+        "name": "Status",
+        "state": {
+          "ok": "OK",
+          "warn": "Notices",
+          "bad": "Action needed"
+        }
+      },
+      "devices": {
+        "name": "Devices"
+      },
+      "online": {
+        "name": "Devices online"
+      },
+      "offline": {
+        "name": "Devices offline"
+      },
+      "checks_down": {
+        "name": "Failed checks"
+      },
+      "hosts_need_action": {
+        "name": "Hosts needing action"
+      },
+      "updates_pending": {
+        "name": "Pending updates"
+      },
+      "security_updates": {
+        "name": "Security updates"
+      },
+      "firmware_pending": {
+        "name": "Firmware and image updates"
+      },
+      "certs_expiring": {
+        "name": "Expiring certificates"
+      },
+      "backups_failing": {
+        "name": "Backup problems"
+      },
+      "tasks_open": {
+        "name": "Open tasks"
+      },
+      "tasks_overdue": {
+        "name": "Overdue tasks"
+      },
+      "problem_count": {
+        "name": "Problems"
+      }
+    },
+    "binary_sensor": {
+      "problem": {
+        "name": "Problem"
+      }
+    }
+  }
+}

@@ -1,0 +1,78 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "HomeAtlas verbinden",
+        "description": "Adresse von HomeAtlas und ein API-Schlüssel mit dem Recht „Lesen“ (in HomeAtlas unter System → API-Schlüssel).",
+        "data": {
+          "url": "Adresse",
+          "token": "API-Schlüssel"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "HomeAtlas ist unter dieser Adresse nicht erreichbar.",
+      "invalid_auth": "Der API-Schlüssel wird abgelehnt. Er braucht das Recht „Lesen“.",
+      "invalid_url": "Die Adresse muss mit http:// oder https:// beginnen."
+    },
+    "abort": {
+      "already_configured": "Dieses HomeAtlas ist schon eingerichtet."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "level": {
+        "name": "Lage",
+        "state": {
+          "ok": "In Ordnung",
+          "warn": "Hinweise",
+          "bad": "Handlungsbedarf"
+        }
+      },
+      "devices": {
+        "name": "Geräte"
+      },
+      "online": {
+        "name": "Geräte online"
+      },
+      "offline": {
+        "name": "Geräte offline"
+      },
+      "checks_down": {
+        "name": "Fehlgeschlagene Checks"
+      },
+      "hosts_need_action": {
+        "name": "Rechner mit Handlungsbedarf"
+      },
+      "updates_pending": {
+        "name": "Offene Updates"
+      },
+      "security_updates": {
+        "name": "Sicherheitsupdates"
+      },
+      "firmware_pending": {
+        "name": "Firmware- und Image-Updates"
+      },
+      "certs_expiring": {
+        "name": "Ablaufende Zertifikate"
+      },
+      "backups_failing": {
+        "name": "Backup-Probleme"
+      },
+      "tasks_open": {
+        "name": "Offene Aufgaben"
+      },
+      "tasks_overdue": {
+        "name": "Überfällige Aufgaben"
+      },
+      "problem_count": {
+        "name": "Probleme"
+      }
+    },
+    "binary_sensor": {
+      "problem": {
+        "name": "Problem"
+      }
+    }
+  }
+}
