@@ -14,6 +14,11 @@ services:
       HOMEATLAS_PORT: "8099"         # Weboberfläche: http://<host>:8099
       HOMEATLAS_USER: "admin"       # Name des ersten Kontos
       HOMEATLAS_PASSWORD: "${HOMEATLAS_PASSWORD:-${LABVIS_PASSWORD:-}}"   # legt beim ersten Start das Konto an; leer = Einrichtung im Browser
+      # Login-Portal (Authentik per Forward-Auth): Adressen des Reverse-Proxys, dem HomeAtlas X-Authentik-Username glaubt.
+      # Leer = aus. Werte in .env setzen, siehe README „Login-Portal“.
+      HOMEATLAS_SSO_PROXIES: "${HOMEATLAS_SSO_PROXIES:-}"
+      HOMEATLAS_SSO_ADMIN_GROUPS: "${HOMEATLAS_SSO_ADMIN_GROUPS:-authentik Admins}"
+      HOMEATLAS_SSO_WRITE_GROUPS: "${HOMEATLAS_SSO_WRITE_GROUPS:-}"
       TZ: "Europe/Berlin"
     volumes:
       - ./data:/data

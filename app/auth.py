@@ -4,6 +4,10 @@ Rechte:  read  – alles ansehen
          write – zusätzlich dokumentieren, scannen, Anbindungen pflegen
          admin – zusätzlich Benutzer, Systemeinstellungen, Export/Wiederherstellen
 
+Login-Portal (Forward-Auth, z. B. Authentik): Steht HOMEATLAS_SSO_PROXIES, übernimmt HomeAtlas den Benutzer aus
+         X-Authentik-Username, aber nur von diesen Adressen und nur auf Seitenaufrufen (nicht /api/, dort läuft
+         im Portal kein Forward-Auth). Konten werden beim ersten Besuch angelegt, das Recht kommt aus den Gruppen.
+
 API-Schlüssel (Authorization: Bearer ha_…) für Skripte und Werkzeuge, nie mit Admin-Rechten:
          report – darf nur Meldungen abliefern (Melder-Skripte auf den Hosts)
          read   – darf alles lesen
@@ -11,6 +15,7 @@ API-Schlüssel (Authorization: Bearer ha_…) für Skripte und Werkzeuge, nie mi
 """
 import hashlib
 import hmac
+import ipaddress
 import secrets
 import time
 from urllib.parse import urlparse
@@ -33,6 +38,9 @@ KEY_ROLES = ("report", "read", "write")
 KEY_PREFIX = "ha_"
 REPORT_PATHS = ("/api/report",)                # was ein Schlüssel mit dem Recht „report“ aufrufen darf (nur POST)
 KEY_READ_POST = ("/mcp",)                      # POST-Pfade, die auch ein Lese-Schlüssel nutzen darf (MCP ist JSON-RPC per POST)
+SSO_USER = "x-authentik-username"
+SSO_GROUPS = "x-authentik-groups"
+SSO_LOGOUT = "/outpost.goauthentik.io/sign_out"
 _fails = {}          # ip -> [anzahl, gesperrt_bis]
 router = APIRouter(prefix="/api/auth")
 
@@ -113,14 +121,68 @@ def _secure(request):
     return request.url.scheme == "https" or request.headers.get("x-forwarded-proto", "").split(",")[0].strip() == "https"
 
 
-def _start_session(request, user_id):
+def _new_session(request, user_id, via=None):
     tok = secrets.token_urlsafe(32)
-    db.x("INSERT INTO sessions(token_hash,user_id,created,expires,ua) VALUES(?,?,?,?,?)",
-         (_th(tok), user_id, db.now(), db.now() + TTL, (request.headers.get("user-agent") or "")[:200]))
+    db.x("INSERT INTO sessions(token_hash,user_id,created,expires,ua,via) VALUES(?,?,?,?,?,?)",
+         (_th(tok), user_id, db.now(), db.now() + TTL, (request.headers.get("user-agent") or "")[:200], via))
     db.x("UPDATE users SET last_login=? WHERE id=?", (db.now(), user_id))
-    resp = JSONResponse({"ok": True})
+    return tok
+
+
+def _set_cookie(request, resp, tok):
     resp.set_cookie(COOKIE, tok, max_age=TTL, httponly=True, samesite="strict", secure=_secure(request), path="/")
     return resp
+
+
+def _start_session(request, user_id):
+    return _set_cookie(request, JSONResponse({"ok": True}), _new_session(request, user_id))
+
+
+def _sso_trusted(request):
+    """Kommt die Anfrage von einem eingetragenen Proxy? Ohne HOMEATLAS_SSO_PROXIES ist SSO aus."""
+    peer = request.client.host if request.client else ""
+    for item in (x.strip() for x in db.env("SSO_PROXIES").split(",")):
+        if not item:
+            continue
+        if item == peer:
+            return True
+        try:
+            if ipaddress.ip_address(peer) in ipaddress.ip_network(item, strict=False):
+                return True
+        except ValueError:
+            continue
+    return False
+
+
+def _sso_role(groups):
+    def names(key):
+        return {g.strip().lower() for g in db.env(key).split(",") if g.strip()}
+    have = {g.strip().lower() for g in groups.split("|") if g.strip()}
+    if have & names("SSO_ADMIN_GROUPS"):
+        return "admin"
+    if have & names("SSO_WRITE_GROUPS"):
+        return "write"
+    return "read"
+
+
+def sso_user(request):
+    """Benutzer aus den Kopfzeilen des Login-Portals, angelegt bzw. Recht abgeglichen; sonst None."""
+    name = (request.headers.get(SSO_USER) or "").strip()
+    if not name or request.url.path.startswith("/api/") or not _sso_trusted(request):
+        return None
+    if not 2 <= len(name) <= 40:
+        return None
+    role = _sso_role(request.headers.get(SSO_GROUPS) or "")
+    audit.ACTOR.set(name)
+    u = db.one("SELECT id, username, role, sso FROM users WHERE username=?", (name,))
+    if not u:
+        # zufälliges Passwort: das Konto ist nur über das Portal erreichbar
+        db.x("INSERT INTO users(username,pw,role,created,sso) VALUES(?,?,?,?,1)", (name, hash_pw(secrets.token_hex(32)), role, db.now()))
+        audit.record("HomeAtlas", "Konto aus dem Login-Portal angelegt", {"benutzer": name, "recht": role})
+    elif u["sso"] and u["role"] != role:
+        db.x("UPDATE users SET role=? WHERE id=?", (role, u["id"]))
+        audit.record("HomeAtlas", "Recht aus dem Login-Portal übernommen", {"benutzer": name, "recht": role})
+    return db.one("SELECT id, username, role FROM users WHERE username=?", (name,))
 
 
 def _valid(username, password):
@@ -160,6 +222,11 @@ async def middleware(request: Request, call_next):
         audit.ACTOR.set(user["username"])
         return await call_next(request)
     user = current_user(request)
+    sso_token = None
+    if not user:
+        user = sso_user(request)
+        if user:
+            sso_token = _new_session(request, user["id"], "sso")
     if not user:
         if path.startswith("/api/") or path == "/mcp":
             return JSONResponse({"detail": "Nicht angemeldet"}, 401, headers={"WWW-Authenticate": "Bearer"} if path == "/mcp" else None)
@@ -171,7 +238,8 @@ async def middleware(request: Request, call_next):
             return JSONResponse({"detail": "Dafür sind Admin-Rechte nötig"}, 403)
     request.state.user = user
     audit.ACTOR.set(user["username"])
-    return await call_next(request)
+    resp = await call_next(request)
+    return _set_cookie(request, resp, sso_token) if sso_token else resp
 
 
 @router.get("/keys")
@@ -260,9 +328,13 @@ def login(request: Request, data: dict = Body(...)):
 @router.post("/logout")
 def logout(request: Request):
     tok = request.cookies.get(COOKIE) or request.cookies.get(OLD_COOKIE)
+    out = {"ok": True}
     if tok:
+        s = db.one("SELECT via FROM sessions WHERE token_hash=?", (_th(tok),))
+        if s and s["via"] == "sso":
+            out["redirect"] = SSO_LOGOUT          # sonst meldet das Portal beim nächsten Seitenaufruf gleich wieder an
         db.x("DELETE FROM sessions WHERE token_hash=?", (_th(tok),))
-    resp = JSONResponse({"ok": True})
+    resp = JSONResponse(out)
     resp.delete_cookie(COOKIE, path="/")
     resp.delete_cookie(OLD_COOKIE, path="/")
     return resp
@@ -282,7 +354,7 @@ def password(request: Request, data: dict = Body(...)):
 
 @router.get("/users")
 def users(request: Request):
-    rows = db.q("SELECT id, username, role, created, last_login FROM users ORDER BY id")
+    rows = db.q("SELECT id, username, role, sso, created, last_login FROM users ORDER BY id")
     return {"users": rows, "me": request.state.user["id"]}
 
 
@@ -340,4 +412,7 @@ def del_user(uid: int, request: Request):
 def login_page(request: Request, render):
     if current_user(request):
         return RedirectResponse("/", 303)
+    user = sso_user(request)
+    if user:
+        return _set_cookie(request, RedirectResponse("/", 303), _new_session(request, user["id"], "sso"))
     return render("login.html")

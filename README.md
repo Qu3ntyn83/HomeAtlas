@@ -60,6 +60,8 @@ Danach `http://<host>:8099` öffnen. Alle Daten liegen in `./data`.
 | `HOMEATLAS_PASSWORD` | `.env` | legt beim ersten Start das erste Konto an; leer = Einrichtung im Browser |
 | `HOMEATLAS_USER` | `docker-compose.yml` | Name des ersten Kontos (Standard `admin`) |
 | `HOMEATLAS_PORT` | `docker-compose.yml` | Port der Weboberfläche (Standard `8099`) |
+| `HOMEATLAS_SSO_PROXIES` | `.env` | Adressen/Netze des Reverse-Proxys für das Login-Portal, kommagetrennt; leer = aus (siehe unten) |
+| `HOMEATLAS_SSO_ADMIN_GROUPS`, `HOMEATLAS_SSO_WRITE_GROUPS` | `.env` | Gruppen aus dem Portal, die **Admin** bzw. **Ändern** bekommen (Standard Admin: `authentik Admins`), alle anderen **Lesen** |
 | `TZ` | `docker-compose.yml` | Zeitzone |
 | `./data:/data` | Volume | Datenbank, Icon-Zwischenspeicher, hochgeladene Icons |
 | `/var/run/docker.sock` | Volume (`:ro`) | lokaler Docker für die Docker-Anbindung; Zeile entfernen, wenn nicht gewünscht |
@@ -92,6 +94,16 @@ Die Version steht auch auf der Anmeldeseite und unter *System*. Eine offene Seit
 
 - Passwörter als scrypt-Hash, Sitzungen als HttpOnly-Cookie (30 Tage); ein Passwortwechsel meldet die anderen Sitzungen ab;
   nach fünf Fehlversuchen ist die Anmeldung von dieser Adresse kurz gesperrt.
+- **Login-Portal (Authentik, Forward-Auth):** Steht `HOMEATLAS_SSO_PROXIES`, übernimmt HomeAtlas den Benutzer aus der Kopfzeile
+  `X-Authentik-Username` und meldet ihn ohne eigenes Passwort an. Beim ersten Besuch entsteht das Konto (mit zufälligem Passwort,
+  also nur über das Portal nutzbar); das Recht kommt bei jeder Anmeldung aus `X-Authentik-Groups`. Ein vorhandenes lokales Konto
+  gleichen Namens wird angemeldet, behält aber sein Recht. Abmelden führt zum Abmelden im Portal.
+  Voraussetzungen, sonst kann sich jeder per gefälschter Kopfzeile anmelden:
+  - HomeAtlas ist nur über den Proxy erreichbar oder `HOMEATLAS_SSO_PROXIES` enthält **nur** die Adresse, von der der Proxy kommt
+    (Sicht des Containers). Nicht über `127.0.0.1` anbinden: Von dort wertet uvicorn X-Forwarded-For aus, HomeAtlas sähe dann die Adresse des Browsers.
+  - Der Proxy prüft jeden Seitenaufruf. `/api/` und `/healthz` dürfen im Portal ausgenommen sein (Skripte mit API-Schlüssel);
+    dort wertet HomeAtlas die Kopfzeile nie aus.
+  - Der Proxy entfernt eingehende `X-Authentik-*`-Kopfzeilen des Browsers (Caddy: `request_header -X-Authentik-*` vor `forward_auth`).
 - **Passwort vergessen:** `docker compose exec homeatlas python -c "from app import db; db.x('DELETE FROM sessions'); db.x('DELETE FROM users')"`
   löscht alle Konten; danach greift wieder die Ersteinrichtung.
 

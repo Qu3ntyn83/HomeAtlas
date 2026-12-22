@@ -175,6 +175,8 @@ Daten aus der OPNsense (beim Abgleich der Anbindung), abgeglichen mit der Dokume
 - Eigene Anmeldeseite, Benutzerkonten mit **Lesen**, **Ändern**, **Admin**; der Server prüft jede Anfrage
 - scrypt-Hashes, HttpOnly-Sitzungscookie (30 Tage), Abmelden aller anderen Sitzungen beim Passwortwechsel, Sperre nach Fehlversuchen
 - Ersteinrichtung über Umgebungsvariable oder im Browser
+- **Login-Portal** (Authentik per Forward-Auth): Anmeldung ohne zweites Passwort, Konten entstehen beim ersten Besuch, Recht aus den Gruppen,
+  Abmelden auch im Portal; nur von eingetragenen Proxy-Adressen und nie auf `/api/`
 
 ## Daten & Export
 

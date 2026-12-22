@@ -311,7 +311,7 @@ const ACT = {
   editInteg: d => integForm(S.integrations.find(i => i.id === +d.id)),
   delInteg: d => { if (confirm('Anbindung löschen? Bereits ausgelesene Geräte bleiben erhalten.')) run(async () => { await api('DELETE', '/api/integrations/' + d.id); closePanel(); }); },
   sync: d => run(async () => { toast('Synchronisiere …'); const r = await api('POST', `/api/integrations/${d.id}/sync`); toast(r.status, r.status.startsWith('Fehler')); }),
-  logout: async () => { await fetch('/api/auth/logout', {method: 'POST'}); location.href = '/login'; },
+  logout: async () => { const r = await fetch('/api/auth/logout', {method: 'POST'}).then(x => x.json()).catch(() => ({})); location.href = r.redirect || '/login'; },
   pwUser: async d => {
     const pw = prompt(`Neues Passwort für „${d.name}“ (mindestens 10 Zeichen). Das Konto wird überall abgemeldet.`);
     if (!pw) return;
