@@ -33,6 +33,9 @@ TYPE_AREA = {"router": "network", "firewall": "network", "switch": "network", "a
 PORT_NAMES = {22: "SSH", 53: "DNS", 445: "SMB", 2049: "NFS", 3306: "MariaDB/MySQL", 5432: "PostgreSQL", 3389: "RDP",
               8006: "Proxmox", 8007: "Proxmox Backup", 8123: "Home Assistant", 5001: "DSM", 9443: "Portainer",
               32400: "Plex", 8096: "Emby/Jellyfin", 1883: "MQTT", 631: "IPP", 9100: "Druckdienst", 443: "HTTPS", 80: "HTTP"}
+# TLS-Dienste: per HTTPS prüfen statt per nacktem TCP-Connect. Ein TCP-Check öffnet und schließt die
+# Verbindung ohne Handshake; Dienste wie PBS/Proxmox schreiben dann jede Minute einen TLS-Fehler ins Log.
+TLS_PORTS = {443, 5001, 8006, 8007, 8443, 9443}
 _CTX = ssl.create_default_context()
 _CTX.check_hostname = False
 _CTX.verify_mode = ssl.CERT_NONE
@@ -54,9 +57,19 @@ CREATE TABLE IF NOT EXISTS check_events(id INTEGER PRIMARY KEY, ts REAL, check_i
 FIELDS = ["device_id", "name", "kind", "target", "port", "interval_s", "enabled"]
 
 
+def https_url(host, port):
+    return f"https://{host}/" if port == 443 else f"https://{host}:{port}/"
+
+
 def init():
     with db.conn() as c:
         c.executescript(SCHEMA)
+        # Alte automatische TCP-Checks auf TLS-Ports auf HTTPS umstellen (Verlauf bleibt an der Check-ID)
+        ports = ",".join(str(p) for p in sorted(TLS_PORTS))
+        c.execute(f"""UPDATE checks SET kind='http',
+                        target = CASE WHEN port=443 THEN 'https://'||target||'/' ELSE 'https://'||target||':'||port||'/' END,
+                        name = REPLACE(name, '(Port '||port||')', '(HTTPS '||port||')')
+                      WHERE source='auto' AND kind='tcp' AND port IN ({ports})""")
 
 
 # ------------------------------------------------------------------ Prüfarten
@@ -261,7 +274,11 @@ def plan(devices, groups):
             # Port eines veröffentlichten Containers ist über die URL abgedeckt
             for p in sorted(ports & set(PORT_NAMES)):
                 if area in ("network", "servers", "storage") or p not in (80, 443):
-                    out.append({"device_id": d["id"], "kind": "tcp", "target": ip, "port": p, "name": f"{PORT_NAMES[p]} (Port {p})"})
+                    if p in TLS_PORTS:
+                        out.append({"device_id": d["id"], "kind": "http", "target": https_url(ip, p), "port": p,
+                                    "name": f"{PORT_NAMES[p]} (HTTPS {p})"})
+                    else:
+                        out.append({"device_id": d["id"], "kind": "tcp", "target": ip, "port": p, "name": f"{PORT_NAMES[p]} (Port {p})"})
         url = d.get("url") or ""
         if url.startswith(("http://", "https://")) and (area == "apps" or not ip):
             out.append({"device_id": d["id"], "kind": "http", "target": url, "port": None, "name": "Weboberfläche"})

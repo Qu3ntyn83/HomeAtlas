@@ -118,7 +118,7 @@ Daten aus der OPNsense (beim Abgleich der Anbindung), abgeglichen mit der Dokume
 
 ## Überwachung
 
-- **Aus Dokumentation erzeugen:** Ping je Gerät mit IP, Port-Check je bekanntem Dienst, HTTP-Check je Weboberfläche – Auswahl nach Bereich mit Vorschau
+- **Aus Dokumentation erzeugen:** Ping je Gerät mit IP, Port-Check je bekanntem Dienst (TLS-Dienste wie Proxmox, PBS, DSM, Portainer per HTTPS statt nacktem TCP-Connect, damit sie keine abgebrochenen Handshakes protokollieren), HTTP-Check je Weboberfläche – Auswahl nach Bereich mit Vorschau
 - Eigene Checks (Ping, TCP-Port, HTTP) je Gerät, Intervall je Check
 - **Übersicht** nach dem Vorbild von [Overlook](https://github.com/bnlqn/overlook): was ist los, Zustand je Bereich, letzte 30 Ergebnisse,
   Verfügbarkeit 24 h, Ereignisse der Woche; Zahl der Probleme im Menü
