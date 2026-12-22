@@ -1715,14 +1715,23 @@ function renderSystem() {
     `Meldungen aus der Ruhezeit kommen danach gesammelt, oder gar nicht.</p></div>` +
     `<h3 class="faint" style="margin-top:24px">Daten</h3><div class="box"><div class="acts" style="margin:0"><a class="btn" href="/api/export" download>Export (JSON)</a>` +
     `<button class="btn" data-act="pick" data-kind="restore">Export wiederherstellen</button><button class="btn" data-act="pick" data-kind="inventory">inventory.yaml importieren</button></div>` +
-    `<p class="muted" style="margin:10px 0 0;font-size:12.5px">Der Export enthält die Zugangsdaten der Anbindungen. Der YAML-Import liest das Format von Goblinmine/homelab-diagram und legt die Einträge zusätzlich an. Wiederherstellen ersetzt alle Daten, vorher legt HomeAtlas automatisch eine Sicherung an.</p></div>`;
+    `<p class="muted" style="margin:10px 0 0;font-size:12.5px">Der Export enthält die Zugangsdaten der Anbindungen im Klartext, also sicher aufbewahren. Der YAML-Import liest das Format von Goblinmine/homelab-diagram und legt die Einträge zusätzlich an. Wiederherstellen ersetzt alle Daten, vorher legt HomeAtlas automatisch eine Sicherung an.</p></div>`;
+  if (admin) h += `<h3 class="faint" style="margin-top:24px">API-Schlüssel</h3><div class="box"><div id="apikeys" class="muted">lädt …</div>` +
+    `<form class="f" id="keyf" style="margin-top:10px"><div class="two"><label>Name (wofür?)<input name="name" maxlength="60" placeholder="z. B. Melder Proxmox" required></label>` +
+    `<label>Recht<select name="role"><option value="report">Melden: nur Meldungen abliefern</option><option value="read" selected>Lesen: alles ansehen</option><option value="write">Ändern: zusätzlich dokumentieren</option></select></label></div>` +
+    `<label>Gültig für (Tage, leer = unbegrenzt)<input name="days" type="number" min="0" max="3650"></label>` +
+    `<div class="acts" style="margin:0"><button class="btn pri">Schlüssel erzeugen</button></div></form><div id="newkey"></div>` +
+    `<p class="muted" style="margin:10px 0 0;font-size:12.5px">Für Skripte und Werkzeuge, die ohne Anmeldung auf HomeAtlas zugreifen: <code>Authorization: Bearer &lt;Schlüssel&gt;</code>. Ein Schlüssel hat nie Admin-Rechte. Er wird nur einmal angezeigt.</p></div>` +
+    `<h3 class="faint" style="margin-top:24px">Zugangsdaten</h3><div class="box"><div id="vaultbox" class="muted">lädt …</div></div>` +
+    `<h3 class="faint" style="margin-top:24px">Protokoll</h3><div class="box"><div id="auditbox" class="muted">lädt …</div>` +
+    `<p class="muted" style="margin:10px 0 0;font-size:12.5px">Hier steht, was HomeAtlas an anderen Systemen geändert hat (zum Beispiel DNS-Einträge) und wer es ausgelöst hat.</p></div>`;
   if (admin) h += `<h3 class="faint" style="margin-top:24px">Sicherungen</h3><div class="box"><form class="f" id="bkf"><div class="two">` +
     `<label>Tägliche Sicherung<select name="backup_enabled"><option value="1"${s.backup_enabled !== '0' ? ' selected' : ''}>an</option><option value="0"${s.backup_enabled === '0' ? ' selected' : ''}>aus</option></select></label>` +
     `<label>Uhrzeit (Stunde)<input name="backup_hour" type="number" min="0" max="23" value="${esc(s.backup_hour || '3')}"></label></div>` +
     `<label>Aufheben (Anzahl Sicherungen)<input name="backup_keep" type="number" min="1" max="365" value="${esc(s.backup_keep || '14')}"></label>` +
     `<div class="acts" style="margin:0"><button class="btn">Speichern</button><button class="btn pri" type="button" data-act="backupNow">Jetzt sichern</button></div></form>` +
     `<div id="backups" class="muted" style="margin-top:12px">lädt …</div>` +
-    `<p class="muted" style="margin:10px 0 0;font-size:12.5px">Sicherungen enthalten Datenbank und eigene Icons, also auch die Zugangsdaten der Anbindungen. Sie liegen in <code>data/backups</code>; dazu kommt je eine vor jedem Update und vor jedem Wiederherstellen. ` +
+    `<p class="muted" style="margin:10px 0 0;font-size:12.5px">Sicherungen enthalten Datenbank und eigene Icons. Die Zugangsdaten der Anbindungen sind darin verschlüsselt, der Schlüssel dazu ist nicht enthalten (siehe Zugangsdaten). Sie liegen in <code>data/backups</code>; dazu kommt je eine vor jedem Update und vor jedem Wiederherstellen. ` +
     `Zurückspielen: Container stoppen, <code>rm -f data/homeatlas.db-wal data/homeatlas.db-shm</code>, <code>tar -xzf data/backups/&lt;Datei&gt; -C data</code>, Container starten.</p></div>`;
   else if (S.role === 'write') h += `<h3 class="faint" style="margin-top:24px">Daten</h3><div class="box"><button class="btn" data-act="pick" data-kind="inventory">inventory.yaml importieren</button></div>`;
   main.innerHTML = h + `<p class="faint" style="font-size:12px;margin-top:18px">${S.devices.length} Geräte · ${S.links.length} Verbindungen · ${S.vlans.length} Netzwerke · ${S.racks.length} Racks<br><span class="mono">HomeAtlas ${esc(S.version)} · Build ${esc(S.build)}</span></p></div>`;
@@ -1738,7 +1747,14 @@ function renderSystem() {
   });
   $('#setf').addEventListener('submit', e => { e.preventDefault(); run(() => api('POST', '/api/settings/save', vals(e.target)), 'Gespeichert'); });
   $('#bkf').addEventListener('submit', e => { e.preventDefault(); run(() => api('POST', '/api/settings/save', vals(e.target)), 'Gespeichert'); });
-  loadBackups(); loadNotifiers();
+  loadBackups(); loadNotifiers(); loadKeys(); loadVault(); loadAudit();
+  $('#keyf').addEventListener('submit', async e => {
+    e.preventDefault();
+    try {
+      const r = await api('POST', '/api/auth/keys', vals(e.target)); e.target.reset(); loadKeys(); loadAudit();
+      $('#newkey').innerHTML = `<div class="memo" style="margin-top:10px"><b>Neuer Schlüssel, jetzt kopieren:</b><br><code id="newkeyval" style="user-select:all">${esc(r.token)}</code><div class="acts" style="margin:8px 0 0"><button class="btn sm" type="button" data-act="ipamCopy" data-v="${esc(r.token)}">Kopieren</button></div>Er wird nicht noch einmal angezeigt.</div>`;
+    } catch (x) { toast(x.message, true); }
+  });
   api('GET', '/api/auth/users').then(r => {
     const box = $('#users'); if (!box) return;
     box.className = '';
@@ -1753,8 +1769,49 @@ function renderSystem() {
   }).catch(() => {});
 }
 
+const KEYROLE = {report: 'Melden', read: 'Lesen', write: 'Ändern'};
+const stamp = t => t ? new Date(t * 1000).toLocaleString('de-DE', {day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit'}) : '';
+function loadKeys() {
+  api('GET', '/api/auth/keys').then(r => {
+    const box = $('#apikeys'); if (!box) return;
+    box.className = r.length ? '' : 'muted';
+    box.innerHTML = r.map(k => `<div class="rowl" style="flex-wrap:wrap"><b>${esc(k.name)}</b><span class="pill">${KEYROLE[k.role] || esc(k.role)}</span><span class="mono muted" style="font-size:12px">${esc(k.prefix || '')}…</span>` +
+      `<span class="muted" style="font-size:12px">zuletzt benutzt: ${ago(k.last_used)}${k.expires ? ` · ${k.expires < S.now ? '<b style="color:var(--bad)">abgelaufen</b>' : 'gültig bis ' + stamp(k.expires)}` : ''}</span>` +
+      `<button class="btn sm bad" style="margin-left:auto" data-act="delKey" data-id="${k.id}" data-name="${esc(k.name)}">Löschen</button></div>`).join('') || 'Noch keine Schlüssel.';
+  }).catch(() => {});
+}
+function loadVault() {
+  api('GET', '/api/auth/vault').then(r => {
+    const box = $('#vaultbox'); if (!box) return;
+    box.className = '';
+    box.innerHTML = `<p style="margin:0 0 8px">Passwörter und Tokens der Anbindungen und Benachrichtigungen liegen verschlüsselt in der Datenbank. ` +
+      (r.source === 'env' ? 'Der Schlüssel kommt aus der Umgebungsvariable <code>HOMEATLAS_SECRET_KEY</code>.' : 'Der Schlüssel liegt in <code>data/secret.key</code> und ist in Sicherungen nicht enthalten.') + '</p>' +
+      (r.locked ? `<div class="memo" style="margin-bottom:8px"><b>${r.locked} ${r.locked === 1 ? 'Eintrag ist' : 'Einträge sind'} nicht lesbar.</b> Der Schlüssel passt nicht zu dieser Datenbank. Den alten Schlüssel zurückspielen oder die Zugangsdaten in den Anbindungen neu eintragen.</div>` : '') +
+      (r.source === 'env' ? '' : `<p class="muted" style="font-size:12.5px;margin:0 0 8px">Ohne diesen Schlüssel sind die Zugangsdaten nach einer Wiederherstellung auf einem neuen Host verloren. Bewahre ihn getrennt von den Sicherungen auf, zum Beispiel im Passwortmanager.</p>` +
+        `<form class="f" id="vaultf"><label>Zum Anzeigen dein Passwort<input name="password" type="password" autocomplete="current-password" required></label><div class="acts" style="margin:0"><button class="btn">Schlüssel anzeigen</button></div></form><div id="vaultkey"></div>`);
+    const f = $('#vaultf'); if (!f) return;
+    f.addEventListener('submit', async e => {
+      e.preventDefault();
+      try {
+        const k = await api('POST', '/api/auth/vault/reveal', {password: f.elements.password.value}); f.reset(); loadAudit();
+        $('#vaultkey').innerHTML = `<div class="memo" style="margin-top:10px"><code style="user-select:all;overflow-wrap:anywhere">${esc(k.key)}</code><div class="acts" style="margin:8px 0 0"><button class="btn sm" type="button" data-act="ipamCopy" data-v="${esc(k.key)}">Kopieren</button></div></div>`;
+      } catch (x) { toast(x.message, true); }
+    });
+  }).catch(() => {});
+}
+function loadAudit() {
+  api('GET', '/api/audit?limit=30').then(r => {
+    const box = $('#auditbox'); if (!box) return;
+    box.className = r.events.length ? '' : 'muted';
+    box.innerHTML = r.events.map(e => `<div class="rowl" style="flex-wrap:wrap;align-items:baseline"><span class="dot ${e.ok ? 'online' : 'offline'}"></span><span class="mono muted" style="font-size:12px">${stamp(e.ts)}</span>` +
+      `<span><b>${esc(e.action)}</b>${e.target ? ' · ' + esc(e.target) : ''}</span><span class="muted" style="font-size:12.5px">${esc(Object.entries(e.detail || {}).filter(([, v]) => v !== '' && v != null).map(([k, v]) => k + ': ' + v).join(', '))}</span>` +
+      `<span class="muted" style="margin-left:auto;font-size:12px">${esc(e.actor || '')}</span>${e.ok ? '' : `<div style="flex-basis:100%;color:var(--bad);font-size:12.5px">${esc(e.error || 'fehlgeschlagen')}</div>`}</div>`).join('') || 'Noch keine Einträge.';
+  }).catch(() => {});
+}
+
 // ------------------------------------------------------------ Aktionen
 const ACT = {
+  delKey: d => { if (confirm(`Schlüssel „${d.name}“ löschen? Skripte, die ihn nutzen, kommen dann nicht mehr an HomeAtlas.`)) api('DELETE', '/api/auth/keys/' + d.id).then(() => { toast('Schlüssel gelöscht'); loadKeys(); loadAudit(); }, x => toast(x.message, true)); },
   close: () => { navBack = false; closePanel(); },
   ipamTab: d => { ipamTab = d.t; renderIpam(true); },
   ipamNet: d => { ipamNet = d.v === 'all' ? 'all' : +d.v; navDrawer(false); renderIpam(true); main.scrollTop = 0; },

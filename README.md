@@ -95,6 +95,26 @@ Die Version steht auch auf der Anmeldeseite und unter *System*. Eine offene Seit
 - **Passwort vergessen:** `docker compose exec homeatlas python -c "from app import db; db.x('DELETE FROM sessions'); db.x('DELETE FROM users')"`
   löscht alle Konten; danach greift wieder die Ersteinrichtung.
 
+### API-Schlüssel
+
+Für Skripte und Werkzeuge ohne Anmeldung: unter **System → API-Schlüssel** einen Schlüssel erzeugen und als `Authorization: Bearer ha_…` mitschicken.
+
+| Recht | darf |
+| --- | --- |
+| Melden | nur Meldungen abliefern (Melder-Skripte auf den Hosts) |
+| Lesen | alles ansehen |
+| Ändern | zusätzlich dokumentieren |
+
+Ein Schlüssel hat nie Admin-Rechte und kommt nicht an Benutzer, Einstellungen, Export, Sicherungen oder andere Schlüssel. Er wird nur beim Anlegen angezeigt, gespeichert ist nur sein Hash.
+
+### Zugangsdaten und Protokoll
+
+Passwörter und Tokens der Anbindungen und Benachrichtigungen liegen verschlüsselt in der Datenbank. Der Schlüssel dazu steht in `data/secret.key` (wird beim ersten Start erzeugt) oder kommt aus `HOMEATLAS_SECRET_KEY`. Er ist in den Sicherungen nicht enthalten: Wer nur eine Sicherung erbeutet, kommt nicht an die Zugangsdaten. Der Preis: Auf einem neuen Host muss der Schlüssel zusätzlich zurückgespielt werden, sonst sind die Zugangsdaten neu einzutragen. Unter **System → Zugangsdaten** lässt er sich nach Eingabe des eigenen Passworts anzeigen, um ihn zum Beispiel im Passwortmanager abzulegen.
+
+Der JSON-Export enthält die Zugangsdaten weiterhin im Klartext.
+
+**System → Protokoll** zeigt, was HomeAtlas an anderen Systemen geändert hat (DNS-Einträge, DHCP-Reservierungen) und wer es ausgelöst hat.
+
 ## Anbindungen einrichten
 
 Anbindungen legst du unter *Anbindungen* an. Beim Anlegen wählst du ein dokumentiertes Gerät oder einen Fund; passende Treffer sind markiert.

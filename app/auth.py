@@ -3,6 +3,11 @@
 Rechte:  read  – alles ansehen
          write – zusätzlich dokumentieren, scannen, Anbindungen pflegen
          admin – zusätzlich Benutzer, Systemeinstellungen, Export/Wiederherstellen
+
+API-Schlüssel (Authorization: Bearer ha_…) für Skripte und Werkzeuge, nie mit Admin-Rechten:
+         report – darf nur Meldungen abliefern (Melder-Skripte auf den Hosts)
+         read   – darf alles lesen
+         write  – darf zusätzlich dokumentieren und freigegebene Aktionen auslösen
 """
 import hashlib
 import hmac
@@ -13,7 +18,7 @@ from urllib.parse import urlparse
 from fastapi import APIRouter, Body, HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 
-from . import db
+from . import audit, db, vault
 
 COOKIE = "homeatlas_session"
 OLD_COOKIE = "labvis_session"          # vor der Umbenennung; wird beim nächsten Anmelden ersetzt
@@ -22,7 +27,12 @@ MIN_LEN = 10
 PUBLIC = {"/healthz", "/login", "/api/auth/status", "/api/auth/login", "/api/auth/setup"}
 ROLES = ("read", "write", "admin")
 SELF_SERVICE = {"/api/auth/logout", "/api/auth/password"}          # darf jedes Konto
-ADMIN_ONLY = ("/api/auth/users", "/api/export", "/api/restore", "/api/settings/save", "/api/backups", "/api/notifiers")
+ADMIN_ONLY = ("/api/auth/users", "/api/auth/keys", "/api/auth/vault", "/api/audit", "/api/export", "/api/restore",
+              "/api/settings/save", "/api/backups", "/api/notifiers")
+KEY_ROLES = ("report", "read", "write")
+KEY_PREFIX = "ha_"
+REPORT_PATHS = ("/api/report",)                # was ein Schlüssel mit dem Recht „report“ aufrufen darf (nur POST)
+KEY_READ_POST = ()                             # POST-Pfade, die auch ein Lese-Schlüssel nutzen darf
 _fails = {}          # ip -> [anzahl, gesperrt_bis]
 router = APIRouter(prefix="/api/auth")
 
@@ -59,6 +69,9 @@ def bootstrap():
         db.x("INSERT INTO users(username,pw,role,created) VALUES(?,?,'admin',?)",
              (db.env("USER") or "admin", hash_pw(pw), db.now()))
     db.x("DELETE FROM sessions WHERE expires<?", (db.now(),))
+    db.x("""CREATE TABLE IF NOT EXISTS api_keys(
+        id INTEGER PRIMARY KEY, name TEXT NOT NULL, prefix TEXT, token_hash TEXT NOT NULL UNIQUE, role TEXT NOT NULL DEFAULT 'read',
+        created REAL, created_by TEXT, last_used REAL, expires REAL)""")
 
 
 def current_user(request):
@@ -67,6 +80,33 @@ def current_user(request):
         return None
     return db.one("SELECT u.id, u.username, u.role FROM sessions s JOIN users u ON u.id=s.user_id "
                   "WHERE s.token_hash=? AND s.expires>?", (_th(tok), db.now()))
+
+
+def bearer(request):
+    h = request.headers.get("authorization") or ""
+    return h[7:].strip() if h[:7].lower() == "bearer " else ""
+
+
+def key_user(token):
+    """API-Schlüssel → Konto-ähnlicher Eintrag, None bei unbekanntem oder abgelaufenem Schlüssel."""
+    k = db.one("SELECT * FROM api_keys WHERE token_hash=?", (_th(token),)) if token.startswith(KEY_PREFIX) else None
+    if not k or (k["expires"] and k["expires"] < db.now()):
+        return None
+    if db.now() - (k["last_used"] or 0) > 60:
+        db.x("UPDATE api_keys SET last_used=? WHERE id=?", (db.now(), k["id"]))
+    return {"id": None, "key_id": k["id"], "username": "Schlüssel „" + k["name"] + "“", "role": k["role"]}
+
+
+def _key_allowed(user, method, path):
+    """Fehlertext, wenn der Schlüssel das nicht darf, sonst None."""
+    read = method in ("GET", "HEAD", "OPTIONS")
+    if path.startswith("/api/auth/") or path.startswith(ADMIN_ONLY):
+        return "Mit einem API-Schlüssel nicht möglich"
+    if user["role"] == "report":
+        return None if method == "POST" and path.startswith(REPORT_PATHS) else "Dieser Schlüssel darf nur Meldungen abliefern"
+    if user["role"] == "read" and not read and not (KEY_READ_POST and path.startswith(KEY_READ_POST)):
+        return "Dieser Schlüssel hat nur Leserechte"
+    return None
 
 
 def _secure(request):
@@ -101,6 +141,24 @@ async def middleware(request: Request, call_next):
             return JSONResponse({"detail": "Fremde Herkunft abgelehnt"}, 403)
     if path in PUBLIC or path.startswith("/static/"):
         return await call_next(request)
+    token = bearer(request)
+    if token:
+        ip = request.client.host if request.client else "?"
+        n, until = _fails.get(ip, [0, 0])
+        if until > time.time():
+            return JSONResponse({"detail": "Zu viele Fehlversuche – bitte später erneut"}, 429)
+        user = key_user(token)
+        if not user:
+            n += 1
+            _fails[ip] = [n, time.time() + min(900, 30 * 2 ** (n - 5)) if n >= 5 else 0]
+            return JSONResponse({"detail": "API-Schlüssel unbekannt oder abgelaufen"}, 401)
+        _fails.pop(ip, None)
+        err = _key_allowed(user, request.method, path)
+        if err:
+            return JSONResponse({"detail": err}, 403)
+        request.state.user = user
+        audit.ACTOR.set(user["username"])
+        return await call_next(request)
     user = current_user(request)
     if not user:
         if path.startswith("/api/"):
@@ -112,7 +170,59 @@ async def middleware(request: Request, call_next):
         if user["role"] != "admin" and path.startswith(ADMIN_ONLY):
             return JSONResponse({"detail": "Dafür sind Admin-Rechte nötig"}, 403)
     request.state.user = user
+    audit.ACTOR.set(user["username"])
     return await call_next(request)
+
+
+@router.get("/keys")
+def list_keys():
+    return db.q("SELECT id, name, prefix, role, created, created_by, last_used, expires FROM api_keys ORDER BY id")
+
+
+@router.post("/keys")
+def add_key(request: Request, data: dict = Body(...)):
+    name, role = (data.get("name") or "").strip()[:60], data.get("role") or "read"
+    if not name:
+        raise HTTPException(400, "Der Schlüssel braucht einen Namen")
+    if role not in KEY_ROLES:
+        raise HTTPException(400, "Unbekanntes Recht")
+    try:
+        days = max(0, min(3650, int(data.get("days") or 0)))
+    except (TypeError, ValueError):
+        raise HTTPException(400, "Laufzeit in Tagen als Zahl angeben") from None
+    token = KEY_PREFIX + secrets.token_urlsafe(32)
+    kid = db.x("INSERT INTO api_keys(name,prefix,token_hash,role,created,created_by,expires) VALUES(?,?,?,?,?,?,?)",
+               (name, token[:9], _th(token), role, db.now(), request.state.user["username"], db.now() + days * 86400 if days else None))
+    audit.record("HomeAtlas", "API-Schlüssel anlegen", {"name": name, "recht": role, "tage": days or "unbegrenzt"})
+    return {"id": kid, "token": token}          # der Schlüssel selbst wird nur dieses eine Mal gezeigt
+
+
+@router.delete("/keys/{kid}")
+def del_key(kid: int):
+    k = db.one("SELECT name, role FROM api_keys WHERE id=?", (kid,))
+    if not k:
+        raise HTTPException(404, "Schlüssel nicht gefunden")
+    db.x("DELETE FROM api_keys WHERE id=?", (kid,))
+    audit.record("HomeAtlas", "API-Schlüssel löschen", {"name": k["name"], "recht": k["role"]})
+    return {"ok": True}
+
+
+@router.get("/vault")
+def vault_status():
+    rows = [r["config"] for t in db.SEALED for r in db.q(f"SELECT config FROM {t}")]
+    return {"source": vault.source(), "locked": sum(vault.locked(c) for c in rows), "entries": len(rows)}
+
+
+@router.post("/vault/reveal")
+def vault_reveal(request: Request, data: dict = Body(...)):
+    """Schlüssel zum Wegsichern anzeigen – nur nach erneuter Eingabe des eigenen Passworts."""
+    u = db.one("SELECT pw FROM users WHERE id=?", (request.state.user["id"],))
+    if not u or not check_pw(data.get("password") or "", u["pw"]):
+        raise HTTPException(403, "Passwort stimmt nicht")
+    if vault.source() == "env":
+        raise HTTPException(400, "Der Schlüssel kommt aus der Umgebungsvariable HOMEATLAS_SECRET_KEY und wird hier nicht angezeigt")
+    audit.record("HomeAtlas", "Schlüssel für Zugangsdaten angezeigt")
+    return {"key": vault.current_key()}
 
 
 @router.get("/status")

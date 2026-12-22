@@ -63,7 +63,10 @@ def snapshot(reason="manuell"):
                         "Zurückspielen: Container stoppen, dann im Projektordner\n"
                         "  rm -f data/homeatlas.db-wal data/homeatlas.db-shm\n"
                         "  tar -xzf data/backups/<diese Datei> -C data\n"
-                        "und den Container wieder starten.\n").encode()
+                        "und den Container wieder starten.\n"
+                        "Die Zugangsdaten der Anbindungen sind verschlüsselt. Der Schlüssel (data/secret.key oder\n"
+                        "HOMEATLAS_SECRET_KEY) liegt nicht in dieser Sicherung. Auf einem neuen Host muss er dazu,\n"
+                        "sonst sind die Zugangsdaten neu einzutragen.\n").encode()
                 info.size, info.mtime = len(text), int(time.time())
                 tar.addfile(info, io.BytesIO(text))
         tmp.rename(target)
