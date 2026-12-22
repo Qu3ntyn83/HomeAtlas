@@ -20,7 +20,7 @@ import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
 
-from . import db
+from . import db, vault
 
 KINDS = {
     "proxmox": {"label": "Proxmox VE", "fields": [
@@ -81,6 +81,9 @@ _CTX.check_hostname = False
 _CTX.verify_mode = ssl.CERT_NONE
 
 _OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}), urllib.request.HTTPSHandler(context=_CTX))
+
+
+vault.SECRET_KEYS |= {f[0] for k in KINDS.values() for f in k["fields"] if len(f) > 3 and f[3] == "password"}
 
 
 def _get(url, headers=None, timeout=15):
@@ -1697,6 +1700,8 @@ def sync(integ_id):
         handler = SYNC.get(integ["kind"])
         if handler is None:
             raise ValueError("Unbekannte Anbindung")
+        if vault.locked(integ.get("config")):
+            raise ValueError(vault.LOCKED_MSG)
         status = "ok · " + handler(integ)
     except Exception as e:  # noqa: BLE001 – Status wird in der Oberfläche angezeigt
         status = "Fehler: " + explain(e, KINDS.get(integ["kind"], {}).get("label", "Anbindung"))[:300]

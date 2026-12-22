@@ -12,7 +12,7 @@ from email.message import EmailMessage
 
 from fastapi import APIRouter, Body, HTTPException
 
-from . import db
+from . import db, vault
 
 MASK = "••••••••"
 # Art → Felder [Name, Bezeichnung, Vorgabe, Feldart]; Feldart "password" wird nie im Klartext ausgeliefert
@@ -31,6 +31,7 @@ KINDS = {
                                                     ["sender", "Absender"], ["to", "Empfänger (mehrere mit Komma)"]]},
 }
 SECRETS = {f[0] for k in KINDS.values() for f in k["fields"] if len(f) > 3 and f[3] == "password"}
+vault.SECRET_KEYS |= SECRETS
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS notifiers(
   id INTEGER PRIMARY KEY, name TEXT, kind TEXT NOT NULL, config TEXT DEFAULT '{}', enabled INTEGER DEFAULT 1,
@@ -54,7 +55,7 @@ def init():
     old = (db.setting("notify_url") or "").strip()          # bisherige einzelne Adresse übernehmen
     if old and not db.one("SELECT id FROM notifiers"):
         kind = "ntfy" if "ntfy" in old else "webhook"
-        db.x("INSERT INTO notifiers(name,kind,config) VALUES(?,?,?)", ("Benachrichtigung", kind, json.dumps({"url": old})))
+        db.x("INSERT INTO notifiers(name,kind,config) VALUES(?,?,?)", ("Benachrichtigung", kind, json.dumps(vault.seal_cfg({"url": old}))))
         db.x("UPDATE settings SET value='' WHERE key='notify_url'")
 
 
@@ -234,7 +235,7 @@ def _clean(d, old=None):
     for q in ("quiet_from", "quiet_to"):
         if d.get(q) and _minutes(d[q]) is None:
             raise HTTPException(400, "Ruhezeit bitte als HH:MM angeben")
-    return {"name": (d.get("name") or "").strip() or KINDS[kind]["label"], "kind": kind, "config": json.dumps(cfg),
+    return {"name": (d.get("name") or "").strip() or KINDS[kind]["label"], "kind": kind, "config": json.dumps(vault.seal_cfg(cfg)),
             "enabled": 1 if d.get("enabled", 1) not in (0, "0", False) else 0,
             "areas": json.dumps([a for a in d.get("areas") or [] if a]), "events": d.get("events") if d.get("events") in ("both", "down", "up") else "both",
             "quiet_from": (d.get("quiet_from") or "").strip() or None, "quiet_to": (d.get("quiet_to") or "").strip() or None,

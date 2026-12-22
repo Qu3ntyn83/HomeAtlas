@@ -13,14 +13,14 @@ from fastapi import Body, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from . import auth, backup, connectors, db, importer, ipam, monitor, notify, scanner, types, updates, insights
+from . import auth, backup, connectors, db, importer, ipam, monitor, notify, scanner, types, updates, insights, audit, vault
 
 STATIC = Path(__file__).parent / "static"
 ICON_CACHE = db.DATA / "icons"
 ICON_SOURCES = ["https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/{}.svg",
                 "https://raw.githubusercontent.com/homarr-labs/dashboard-icons/main/svg/{}.svg"]
 _icon_miss = {}
-VERSION = "0.30.0"
+VERSION = "0.31.0"
 
 
 def _build_id():
@@ -67,6 +67,7 @@ app.include_router(backup.router)
 app.include_router(notify.router)
 app.include_router(updates.router)
 app.include_router(insights.router)
+app.include_router(audit.router)
 
 
 def _scheduler():
@@ -85,6 +86,8 @@ def startup():
     auth.bootstrap()
     monitor.init()
     notify.init()
+    audit.init()
+    db.seal_existing()
     ICON_CACHE.mkdir(parents=True, exist_ok=True)
     if not db.env("NO_SCHEDULER"):
         threading.Thread(target=_scheduler, daemon=True).start()
@@ -546,6 +549,7 @@ def restore(data: dict = Body(...)):
         for row in data.get("checks", []):
             cols = [k for k in row if k in ("id", "source", *monitor.FIELDS)]
             c.execute(f"INSERT INTO checks({','.join(cols)}) VALUES({','.join('?' * len(cols))})", [row[k] for k in cols])
+    db.seal_existing()                                       # Exporte enthalten Klartext
     save_settings(data.get("settings", {}))
     if data.get("icons"):
         types.UPLOADS.mkdir(parents=True, exist_ok=True)

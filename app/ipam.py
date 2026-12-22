@@ -10,7 +10,7 @@ import urllib.error
 
 from fastapi import APIRouter, Body, HTTPException
 
-from . import connectors, db
+from . import audit, connectors, db
 
 router = APIRouter()
 NO_DNS = {"internet", "group", "patchpanel", "shelf", "blank", "cablemgmt"}
@@ -464,6 +464,10 @@ def _client():
         raise HTTPException(502, str(e)) from None
 
 
+def _aud(integ):
+    return f"OPNsense {integ.get('name') or (integ.get('config') or {}).get('host') or ''}".strip()
+
+
 def _check(r, what):
     if isinstance(r, dict) and r.get("result") in ("saved", "deleted", "ok"):
         return r
@@ -539,7 +543,8 @@ def ipam_dns(data: dict = Body(...)):
             body = {"host": {"enabled": "1", "hostname": h, "domain": d, "rr": "A", "server": ip, "description": desc}} if target == "unbound" else \
                 {"host": {"host": h, "domain": d, "ip": ip, "descr": desc}}
             path = "/unbound/settings/add_host_override" if target == "unbound" else "/dnsmasq/settings/add_host"
-            _check(_do(lambda: cli.call(path, body), "DNS-Eintrag anlegen"), f"den Eintrag {h}.{d}")
+            with audit.track(_aud(integ), "DNS-Eintrag anlegen", {"name": f"{h}.{d}", "ip": ip, "dienst": target}):
+                _check(_do(lambda: cli.call(path, body), "DNS-Eintrag anlegen"), f"den Eintrag {h}.{d}")
         touched.add(target)
     elif op in ("set", "del"):
         uuid = re.sub(r"[^0-9a-fA-F-]", "", data.get("uuid") or "")
@@ -555,7 +560,9 @@ def ipam_dns(data: dict = Body(...)):
             path = f"/unbound/settings/set_host_override/{uuid}" if target == "unbound" else f"/dnsmasq/settings/set_host/{uuid}"
         else:
             body, path = {}, (f"/unbound/settings/del_host_override/{uuid}" if target == "unbound" else f"/dnsmasq/settings/del_host/{uuid}")
-        _check(_do(lambda: cli.call(path, body), "DNS-Eintrag ändern"), "die Änderung")
+        with audit.track(_aud(integ), "DNS-Eintrag ändern" if op == "set" else "DNS-Eintrag löschen",
+                         {"name": f"{rec.get('hostname', '')}.{rec.get('domain', '')}", "ip": data.get("ip") if op == "set" else rec.get("ip"), "dienst": target}):
+            _check(_do(lambda: cli.call(path, body), "DNS-Eintrag ändern"), "die Änderung")
         touched.add(target)
     else:
         raise HTTPException(400, "Unbekannte Aktion")
@@ -591,7 +598,8 @@ def ipam_dhcp(data: dict = Body(...)):
         else:
             raise HTTPException(400, "Kein DHCP-Dienst mit API gefunden: Reservierungen lassen sich nur mit Kea oder Dnsmasq anlegen "
                                      "(ISC DHCP bietet dafür keine Schnittstelle)")
-        _check(_do(lambda: cli.call(path, body), "Reservierung anlegen"), f"die Reservierung für {ip}")
+        with audit.track(_aud(integ), "DHCP-Reservierung anlegen", {"ip": ip, "mac": mac, "name": h, "dienst": target}):
+            _check(_do(lambda: cli.call(path, body), "Reservierung anlegen"), f"die Reservierung für {ip}")
     elif op == "del":
         uuid = re.sub(r"[^0-9a-fA-F-]", "", data.get("uuid") or "")
         rec = next((r for r in snap.get("reservations", []) if r["uuid"] and r["uuid"] == uuid), None)
@@ -599,7 +607,8 @@ def ipam_dhcp(data: dict = Body(...)):
             raise HTTPException(404, "Reservierung nicht gefunden – bitte neu einlesen")
         target = rec["src"]
         path = f"/kea/dhcpv4/del_reservation/{uuid}" if target == "kea" else f"/dnsmasq/settings/del_host/{uuid}"
-        _check(_do(lambda: cli.call(path, {}), "Reservierung löschen"), "das Löschen")
+        with audit.track(_aud(integ), "DHCP-Reservierung löschen", {"ip": rec.get("ip"), "mac": rec.get("mac"), "dienst": target}):
+            _check(_do(lambda: cli.call(path, {}), "Reservierung löschen"), "das Löschen")
     else:
         raise HTTPException(400, "Unbekannte Aktion")
     _do(lambda: cli.call(f"/{target}/service/reconfigure", {}), "Dienst neu laden")

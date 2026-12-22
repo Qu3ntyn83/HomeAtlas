@@ -5,6 +5,8 @@ import sqlite3
 import time
 from pathlib import Path
 
+from . import vault
+
 
 
 def env(key, default=""):
@@ -122,6 +124,8 @@ def _dec(row):
             d[k] = json.loads(d[k]) if d[k] else ([] if k in LIST_COLS else {})
         except (TypeError, ValueError):
             d[k] = [] if k in LIST_COLS else {}
+    if isinstance(d.get("config"), dict):                 # Zugangsdaten liegen verschlüsselt in der Datenbank
+        d["config"] = vault.unseal_cfg(d["config"])
     return d
 
 
@@ -144,17 +148,43 @@ def x(sql, params=()):
         return c.execute(sql, tuple(_enc(p) for p in params)).lastrowid
 
 
+SEALED = ("integrations", "notifiers")          # Tabellen, deren config Zugangsdaten enthält
+
+
+def _sealed(table, col, value):
+    return vault.seal_cfg(value) if table in SEALED and col == "config" else value
+
+
+def seal_existing():
+    """Bestehende Klartext-Zugangsdaten einmalig verschlüsseln (läuft bei jedem Start, ändert nur Klartext)."""
+    n = 0
+    with conn() as c:
+        for table in SEALED:
+            if not c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone():
+                continue
+            for r in c.execute(f"SELECT id, config FROM {table}").fetchall():
+                try:
+                    cfg = json.loads(r["config"] or "{}")
+                except ValueError:
+                    continue
+                new = vault.seal_cfg(cfg)
+                if new != cfg:
+                    c.execute(f"UPDATE {table} SET config=? WHERE id=?", (json.dumps(new, ensure_ascii=False), r["id"]))
+                    n += 1
+    return n
+
+
 def insert(table, data):
     cols = [k for k in data if k in COLUMNS.get(table, data.keys())] if table in COLUMNS else list(data)
     sql = f"INSERT INTO {table}({','.join(cols)}) VALUES({','.join('?' * len(cols))})"
-    return x(sql, [data[k] for k in cols])
+    return x(sql, [_sealed(table, k, data[k]) for k in cols])
 
 
 def update(table, rid, data):
     cols = [k for k in data if table not in COLUMNS or k in COLUMNS[table]]
     if not cols:
         return
-    x(f"UPDATE {table} SET {','.join(k + '=?' for k in cols)} WHERE id=?", [data[k] for k in cols] + [rid])
+    x(f"UPDATE {table} SET {','.join(k + '=?' for k in cols)} WHERE id=?", [_sealed(table, k, data[k]) for k in cols] + [rid])
 
 
 def setting(key, default=None):
