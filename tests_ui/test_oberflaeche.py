@@ -190,3 +190,28 @@ def test_alle_ungefaehrlichen_knoepfe_ohne_skriptfehler(ui, lab, view):
                 page.wait_for_timeout(100)
             page.evaluate("HA.hook.closePanel()")
         assert not ui.errors, ui.errors
+
+
+def test_dienst_direkt_aus_dem_geraet_anlegen(ui, lab):
+    page = ui.go("topo")
+    page.evaluate("HA.ACT.show({id: %d})" % lab["VM Docker"])
+    page.click('#panel button:has-text("Als Dienst anlegen")')
+    page.wait_for_selector("#panel form [name=url]")
+    assert page.input_value("#panel [name=name]") == "VM Docker"                 # aus dem Gerät vorbelegt
+    assert page.input_value("#panel [name=device_id]") == str(lab["VM Docker"])
+    page.fill("#panel [name=url]", "http://192.168.1.40:9000")
+    page.click("#panel button[type=submit]")
+    page.wait_for_function("id => HA.S.services.some(s => s.device_id === id && s.url === 'http://192.168.1.40:9000')", arg=lab["VM Docker"])
+    page.wait_for_selector('#panel a[href="http://192.168.1.40:9000"]')          # zurück im Gerät, der Dienst steht dort
+    assert page.evaluate("HA.st.view") == "topo"
+
+
+def test_dienste_schlagen_docker_container_vor(ui, lab):
+    cid = ui.app.device(name="n8n", type="container", parent_id=lab["VM Docker"], ports=[15678], status="online",
+                        meta={"image": "docker.n8n.io/n8nio/n8n:latest", "portmap": {"5678": 15678}})
+    page = ui.go("services")
+    box = page.locator(".svccand")
+    assert "n8n" in box.text_content() and "192.168.1.40:15678" in box.text_content()
+    box.locator('button[data-act="svcCand"][data-id="%d"]' % cid).click()
+    page.wait_for_function("id => HA.S.services.some(s => s.device_id === id && s.url === 'http://192.168.1.40:15678' && s.icon === 'n8n')", arg=cid)
+    page.wait_for_function("id => !document.querySelector('.svccand button[data-id=\"' + id + '\"]')", arg=cid)

@@ -292,16 +292,139 @@ def sync_caddy(integ, cert=cert_info):
     return f"{len(routes)} Routen" + (f", {checked} Zertifikate geprüft" if checked else "")
 
 
+def _dismissed():
+    try:
+        return set(json.loads(db.setting("svc_dismissed") or "[]"))
+    except ValueError:
+        return set()
+
+
+def _dismiss(key):
+    """Einen von Hand gelöschten automatischen Dienst merken, damit der nächste Abgleich ihn nicht wieder anlegt."""
+    keys = sorted(_dismissed() | {key})[-2000:]
+    db.x("INSERT INTO settings(key,value) VALUES('svc_dismissed',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (json.dumps(keys),))
+
+
+# Bekannte Anwendungen: (Image, Anzeigename, Icon, Port im Container, Pfad). Image ohne Registry und Tag; mit "/" zählt das Ende
+# des ganzen Namens, ohne nur der letzte Teil. Bewusst genau: "immich-machine-learning" oder "postgres" sind keine Dienste zum Öffnen.
+APPS = [("immich-server", "Immich", "immich", 2283, ""), ("n8n", "n8n", "n8n", 5678, ""),
+        ("paperless-ngx", "Paperless-ngx", "paperless-ngx", 8000, ""), ("jellyfin", "Jellyfin", "jellyfin", 8096, ""),
+        ("plex", "Plex", "plex", 32400, "/web"), ("pms-docker", "Plex", "plex", 32400, "/web"),
+        ("vaultwarden/server", "Vaultwarden", "vaultwarden", 80, ""), ("vaultwarden", "Vaultwarden", "vaultwarden", 80, ""),
+        ("nextcloud", "Nextcloud", "nextcloud", 80, ""), ("grafana", "Grafana", "grafana", 3000, ""), ("grafana-oss", "Grafana", "grafana", 3000, ""),
+        ("portainer-ce", "Portainer", "portainer", 9443, ""), ("portainer-ee", "Portainer", "portainer", 9443, ""), ("portainer", "Portainer", "portainer", 9000, ""),
+        ("pihole", "Pi-hole", "pi-hole", 80, "/admin"), ("adguardhome", "AdGuard Home", "adguard-home", 3000, ""),
+        ("sonarr", "Sonarr", "sonarr", 8989, ""), ("radarr", "Radarr", "radarr", 7878, ""), ("prowlarr", "Prowlarr", "prowlarr", 9696, ""),
+        ("lidarr", "Lidarr", "lidarr", 8686, ""), ("readarr", "Readarr", "readarr", 8787, ""), ("bazarr", "Bazarr", "bazarr", 6767, ""),
+        ("jellyseerr", "Jellyseerr", "jellyseerr", 5055, ""), ("overseerr", "Overseerr", "overseerr", 5055, ""),
+        ("sabnzbd", "SABnzbd", "sabnzbd", 8080, ""), ("qbittorrent", "qBittorrent", "qbittorrent", 8080, ""), ("qbittorrent-nox", "qBittorrent", "qbittorrent", 8080, ""),
+        ("home-assistant", "Home Assistant", "home-assistant", 8123, ""), ("uptime-kuma", "Uptime Kuma", "uptime-kuma", 3001, ""),
+        ("gitea", "Gitea", "gitea", 3000, ""), ("forgejo", "Forgejo", "forgejo", 3000, ""), ("bookstack", "BookStack", "bookstack", 80, ""),
+        ("freshrss", "FreshRSS", "freshrss", 80, ""), ("dockge", "Dockge", "dockge", 5001, ""), ("dockhand", "Dockhand", "dockhand", 3000, ""),
+        ("dozzle", "Dozzle", "dozzle", 8080, ""), ("mealie", "Mealie", "mealie", 9000, ""), ("stirling-pdf", "Stirling-PDF", "stirling-pdf", 8080, ""),
+        ("s-pdf", "Stirling-PDF", "stirling-pdf", 8080, ""), ("open-webui", "Open WebUI", "open-webui", 8080, ""),
+        ("goauthentik/server", "Authentik", "authentik", 9000, ""), ("keycloak", "Keycloak", "keycloak", 8080, ""),
+        ("nginx-proxy-manager", "Nginx Proxy Manager", "nginx-proxy-manager", 81, ""), ("frigate", "Frigate", "frigate", 5000, ""),
+        ("node-red", "Node-RED", "node-red", 1880, ""), ("zigbee2mqtt", "Zigbee2MQTT", "zigbee2mqtt", 8080, ""), ("esphome", "ESPHome", "esphome", 6052, ""),
+        ("syncthing", "Syncthing", "syncthing", 8384, ""), ("audiobookshelf", "Audiobookshelf", "audiobookshelf", 80, ""),
+        ("navidrome", "Navidrome", "navidrome", 4533, ""), ("photoprism", "PhotoPrism", "photoprism", 2342, ""), ("code-server", "code-server", "code-server", 8443, ""),
+        ("requarks/wiki", "Wiki.js", "wikijs", 3000, ""), ("searxng", "SearXNG", "searxng", 8080, ""), ("linkding", "linkding", "linkding", 9090, ""),
+        ("actual-server", "Actual Budget", "actual-budget", 5006, ""), ("homarr", "Homarr", "homarr", 7575, ""), ("scrutiny", "Scrutiny", "scrutiny", 8080, ""),
+        ("backrest", "Backrest", "backrest", 9898, ""), ("unifi", "UniFi Network", "unifi", 8443, ""), ("unifi-network-application", "UniFi Network", "unifi", 8443, ""),
+        ("tautulli", "Tautulli", "tautulli", 8181, ""), ("changedetection.io", "changedetection.io", "changedetection", 5000, ""), ("it-tools", "IT-Tools", "it-tools", 80, "")]
+HTTPS_PORTS = {443, 8443, 9443}
+
+
+def app_for(image):
+    """Image-Name → Eintrag aus APPS oder None. Verglichen wird der Name ohne Registry, Tag und Digest."""
+    repo = (image or "").split("@")[0].lower()
+    if ":" in repo.rsplit("/", 1)[-1]:
+        repo = repo.rsplit(":", 1)[0]
+    name = repo.rsplit("/", 1)[-1]
+    return next((a for a in APPS if ("/" in a[0] and ("/" + repo).endswith("/" + a[0])) or a[0] == name), None)
+
+
+def suggest(dev, devs=None):
+    """Vorschlag für einen Dienst aus einem Gerät: {name, icon, url, known}.
+    Container: bekannte Anwendung am Image erkannt (dann zählt deren Port, so wie er nach außen veröffentlicht ist) oder genau
+    ein veröffentlichter Port. Sonst: die am Gerät hinterlegte Adresse. known heißt: Anwendung erkannt und Adresse steht fest."""
+    meta = dev.get("meta") or {}
+    host = dev
+    while host and not host.get("ip") and host.get("parent_id"):
+        host = (devs or {}).get(host["parent_id"]) or db.one("SELECT * FROM devices WHERE id=?", (host["parent_id"],))
+    ip = (host or {}).get("ip") or ""
+    slug = re.sub(r"[^a-z0-9]+", "-", dev["name"].lower()).strip("-")
+    if dev.get("type") == "container":
+        a = app_for(meta.get("image"))
+        pub = dev.get("ports") or []
+        port = ((meta.get("portmap") or {}).get(str(a[3])) or (a[3] if meta.get("hostnet") else None)) if a else None
+        if port is None and len(pub) == 1 and not a:
+            port = pub[0]
+        url = f"{'https' if (a and a[3] in HTTPS_PORTS) or port in HTTPS_PORTS else 'http'}://{ip}:{port}{a[4] if a else ''}" if ip and port else ""
+        return {"name": a[1] if a else dev["name"], "icon": a[2] if a else slug, "url": url or dev.get("url") or "", "known": bool(a and url)}
+    return {"name": dev["name"], "icon": slug, "url": dev.get("url") or "", "known": False}
+
+
+def from_device(dev, sug, source="manual"):
+    key = f"docker:{dev['id']}"
+    return db.x("INSERT INTO services(name,host,url,icon,device_id,source,meta) VALUES(?,?,?,?,?,?,?)",
+                (sug["name"], "", sug["url"], sug["icon"], dev["id"], source, {"auto": key, "auto_url": sug["url"]} if source == "docker" else {}))
+
+
+def services_from_docker(integration_id=None):
+    """Nach dem Docker-Abgleich: für erkannte Anwendungen (Immich, n8n, Paperless …) entsteht von selbst ein Dienst.
+    Gibt es zum Container schon einen Dienst oder wurde er von Hand gelöscht, passiert nichts."""
+    gone, have, n = _dismissed(), {s["device_id"]: s for s in db.q("SELECT * FROM services WHERE device_id IS NOT NULL")}, 0
+    rows = db.q("SELECT * FROM devices WHERE type='container'" + (" AND integration_id=?" if integration_id else ""), (integration_id,) if integration_id else ())
+    devs = {d["id"]: d for d in db.q("SELECT * FROM devices")}
+    for d in rows:
+        sug = suggest(d, devs)
+        if not sug["known"]:
+            continue
+        s = have.get(d["id"])
+        if s:                                               # Port geändert: die selbst gesetzte Adresse nachziehen, eine von Hand geänderte nicht
+            m = s.get("meta") or {}
+            if s["source"] == "docker" and sug["url"] and s.get("url") == m.get("auto_url") and s["url"] != sug["url"]:
+                db.x("UPDATE services SET url=?, meta=? WHERE id=?", (sug["url"], {**m, "auto_url": sug["url"]}, s["id"]))
+            continue
+        if f"docker:{d['id']}" in gone:
+            continue
+        from_device(d, sug, "docker")
+        n += 1
+    return n
+
+
+def candidates():
+    """Container, aus denen sich ein Dienst machen ließe und zu denen es noch keinen gibt: eine Adresse zum Öffnen muss feststehen."""
+    have = {s["device_id"] for s in db.q("SELECT device_id FROM services WHERE device_id IS NOT NULL")}
+    devs = {d["id"]: d for d in db.q("SELECT * FROM devices")}
+    out = []
+    for d in devs.values():
+        if d["id"] in have or d.get("type") != "container":
+            continue
+        sug = suggest(d, devs)
+        if sug["url"]:
+            p = devs.get(d.get("parent_id"))
+            out.append({"device_id": d["id"], "device": d["name"], "on": p["name"] if p else None, **sug})
+    return sorted(out, key=lambda c: (not c["known"], c["name"].lower()))
+
+
 def _auto_service(route, proxy):
     """Aus einer Route wird ein Dienst. Was der Nutzer daran geändert hat (Name, Icon, Gerät von Hand), bleibt."""
     host = route["host"]
-    if "*" in host:
+    if "*" in host or f"caddy:{host}" in _dismissed():
         return
     up_host, up_port = _split_dial(route["upstreams"][0]) if route["upstreams"] else ("", "")
     target = proxy if up_host in ("localhost", "127.0.0.1", "::1", "") and route["upstreams"] else up_host
     dev = device_for(target, up_port) if target else None
     s = db.one("SELECT * FROM services WHERE host=? ORDER BY source='caddy' DESC LIMIT 1", (host,))
     if not s:
+        d = db.one("SELECT * FROM services WHERE device_id=? AND source='docker' AND coalesce(host,'')='' ORDER BY id LIMIT 1", (dev,)) if dev else None
+        if d:                                               # den Dienst gibt es schon aus Docker: er bekommt jetzt seinen Namen im Netz
+            m = d.get("meta") or {}
+            url = "https://" + host if d.get("url") == m.get("auto_url") else d["url"]
+            db.x("UPDATE services SET host=?, url=?, source='caddy', meta=? WHERE id=?", (host, url, {**m, "auto_device": dev, "auto_url": url}, d["id"]))
+            return
         label = host.split(".")[0]
         db.x("INSERT INTO services(name,host,url,icon,device_id,source,meta) VALUES(?,?,?,?,?,?,?)",
              (label[:1].upper() + label[1:], host, "https://" + host, label, dev, "caddy", {"auto_device": dev}))
@@ -340,7 +463,16 @@ def sync_cloudflare(integ, get=None):
     return f"{_replace(integ, 'cloudflare', rows)} öffentliche Einträge in {len(zones[:10])} Zone(n)"
 
 
-connectors.SYNC.update({"pihole": sync_pihole, "caddy": sync_caddy, "cloudflare": sync_cloudflare})
+_docker_sync = connectors.SYNC["docker"]
+
+
+def sync_docker_with_services(integ):
+    status = _docker_sync(integ)
+    n = services_from_docker(integ["id"])
+    return status + (f" · {n} neue{'r' if n == 1 else ''} Dienst{'e' if n != 1 else ''}" if n else "")
+
+
+connectors.SYNC.update({"pihole": sync_pihole, "caddy": sync_caddy, "cloudflare": sync_cloudflare, "docker": sync_docker_with_services})
 
 
 # ---------------------------------------------------------------- Auswertung
@@ -438,7 +570,7 @@ def overview():
              for i in db.q("SELECT config FROM integrations WHERE kind='pihole' AND enabled=1"))
     cw = any(str((i.get("config") or {}).get("write") or "").lower() in ("1", "true", "on", "yes")
              for i in db.q("SELECT config FROM integrations WHERE kind='cloudflare' AND enabled=1"))
-    return {"services": services, "names": rest, "findings": findings, "pihole_write": pw, "cloudflare_write": cw, "proxy": proxy_address(),
+    return {"services": services, "names": rest, "findings": findings, "pihole_write": pw, "cloudflare_write": cw, "proxy": proxy_address(), "candidates": candidates(),
             "sources": {k: k in kinds for k in ("pihole", "opnsense", "caddy", "cloudflare")}}
 
 
@@ -703,5 +835,31 @@ def change_service(sid: int, data: dict = Body(...)):
 
 @router.delete("/api/services/{sid}")
 def del_service(sid: int):
+    s = db.one("SELECT * FROM services WHERE id=?", (sid,))
+    if s and s["source"] == "caddy" and s.get("host"):
+        _dismiss("caddy:" + s["host"])
+    if s and s["source"] in ("docker", "caddy") and (s.get("meta") or {}).get("auto"):
+        _dismiss(s["meta"]["auto"])
     db.x("DELETE FROM services WHERE id=?", (sid,))
     return {"ok": True}
+
+
+@router.get("/api/services/suggest/{device_id}")
+def get_suggest(device_id: int):
+    """Vorbelegung für „Als Dienst anlegen“ im Gerätepanel."""
+    dev = db.one("SELECT * FROM devices WHERE id=?", (device_id,))
+    if not dev:
+        raise HTTPException(404, "Gerät nicht gefunden")
+    return suggest(dev)
+
+
+@router.post("/api/services/from-devices")
+def post_from_devices(d: dict = Body(...)):
+    """Dienste aus Geräten anlegen: {ids: [Geräte-ID …]}. Von Hand angelegt, also unabhängig von der Liste bekannter Anwendungen."""
+    want = {int(i) for i in d.get("ids") or []}
+    made = []
+    for c in candidates():
+        if c["device_id"] in want:
+            dev = db.one("SELECT * FROM devices WHERE id=?", (c["device_id"],))
+            made.append(from_device(dev, c, "docker" if c["known"] else "manual"))
+    return {"created": len(made), "ids": made}

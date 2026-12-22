@@ -103,6 +103,72 @@ class ServiceTests(unittest.TestCase):
         self.assertIsNone(db.one("SELECT device_id FROM services WHERE host='immich.home.lan'")["device_id"])
 
 
+    def ctr(self, name, image, ports, pmap):
+        return db.insert("devices", {"name": name, "type": "container", "parent_id": self.dock, "integration_id": 77, "ports": ports,
+                                     "meta": {"image": image, "portmap": pmap}})
+
+    def test_app_recognition(self):
+        for image, want in (("ghcr.io/immich-app/immich-server:release", "Immich"), ("n8nio/n8n", "n8n"), ("lscr.io/linuxserver/sonarr:latest", "Sonarr"),
+                            ("ghcr.io/paperless-ngx/paperless-ngx:2.4", "Paperless-ngx"), ("vaultwarden/server:latest", "Vaultwarden"),
+                            ("ghcr.io/immich-app/immich-machine-learning:release", None), ("ghcr.io/immich-app/postgres:14", None), ("complexapp", None),
+                            ("registry:5000/eigenes/tool:1", None), ("postgres:16", None), ("redis", None), ("", None)):
+            a = services.app_for(image)
+            self.assertEqual(a and a[1], want, image)
+
+    def test_services_from_docker(self):
+        imm = db.one("SELECT * FROM devices WHERE id=?", (self.immich,))
+        db.update("devices", self.immich, {"integration_id": 77, "meta": {"image": "ghcr.io/immich-app/immich-server:release", "portmap": {"2283": 2283}}})
+        n8n = self.ctr("n8n", "n8nio/n8n:latest", [15678], {"5678": 15678})
+        self.ctr("postgres", "postgres:16", [], {})                                  # Datenbank: kein Dienst
+        self.ctr("eigenes", "registry.lan/eigenes:1", [9000], {"80": 9000})          # unbekannt: nur als Vorschlag
+        self.assertEqual(services.services_from_docker(77), 2)
+        by = {s["name"]: s for s in db.q("SELECT * FROM services")}
+        self.assertEqual((by["Immich"]["url"], by["Immich"]["device_id"], by["Immich"]["icon"]), ("http://192.168.178.40:2283", self.immich, "immich"))
+        self.assertEqual(by["n8n"]["url"], "http://192.168.178.40:15678")            # der veröffentlichte Port, nicht der im Container
+        self.assertEqual(services.services_from_docker(77), 0)                       # zweiter Lauf legt nichts doppelt an
+        self.assertEqual([c["device"] for c in services.candidates()], ["eigenes"])
+        self.assertEqual(services.post_from_devices({"ids": [db.one("SELECT id FROM devices WHERE name='eigenes'")["id"]]})["created"], 1)
+        self.assertEqual(services.candidates(), [])
+        db.update("devices", n8n, {"ports": [25678], "meta": {"image": "n8nio/n8n:latest", "portmap": {"5678": 25678}}})
+        services.services_from_docker(77)                                            # Port umgezogen: Adresse zieht nach
+        self.assertEqual(db.one("SELECT url FROM services WHERE name='n8n'")["url"], "http://192.168.178.40:25678")
+        services.del_service(by["Immich"]["id"])
+        self.assertEqual(services.services_from_docker(77), 0)                       # gelöscht bleibt gelöscht
+        self.assertIsNotNone(imm)
+
+    def test_docker_sync_creates_service(self):
+        """Der ganze Weg: Docker meldet einen Immich-Container, nach dem Abgleich gibt es den Dienst mit dem veröffentlichten Port."""
+        from app import connectors
+        from app.connectors import docker as dk
+        cts = [{"Names": ["/immich_server"], "Image": "ghcr.io/immich-app/immich-server:release", "ImageID": "sha256:a", "State": "running", "Status": "Up",
+                "Ports": [{"PrivatePort": 2283, "PublicPort": 2283, "Type": "tcp"}], "Labels": {}, "HostConfig": {"NetworkMode": "immich_default"}},
+               {"Names": ["/immich_machine_learning"], "Image": "ghcr.io/immich-app/immich-machine-learning:release", "ImageID": "sha256:b", "State": "running",
+                "Status": "Up", "Ports": [], "Labels": {}, "HostConfig": {"NetworkMode": "immich_default"}},
+               {"Names": ["/n8n"], "Image": "n8nio/n8n", "ImageID": "sha256:c", "State": "running", "Status": "Up", "Ports": [], "Labels": {},
+                "HostConfig": {"NetworkMode": "host"}}]
+        old = dk._unix_get
+        dk._unix_get = lambda sock, path: {"/info": {"Name": "d-dock-00"}, "/images/json": []}.get(path, cts)
+        try:
+            integ = self.integ("docker", {"url": ""})
+            db.update("integrations", integ["id"], {"device_id": self.dock})
+            status = connectors.SYNC["docker"](db.one("SELECT * FROM integrations WHERE id=?", (integ["id"],)))
+        finally:
+            dk._unix_get = old
+        self.assertIn("2 neue Dienste", status)
+        got = {s["name"]: s["url"] for s in db.q("SELECT * FROM services WHERE source='docker'")}
+        self.assertEqual(got, {"Immich": "http://192.168.178.40:2283", "n8n": "http://192.168.178.40:5678"})   # n8n im Host-Netz: Port der Anwendung
+
+    def test_caddy_route_joins_docker_service(self):
+        db.update("devices", self.immich, {"integration_id": 77, "meta": {"image": "ghcr.io/immich-app/immich-server:release", "portmap": {"2283": 2283}}})
+        services.services_from_docker(77)
+        services.sync_caddy(self.integ("caddy", {"host": "127.0.0.1", "port": "18782", "proxy": "192.168.178.40"}), cert=lambda *a: None)
+        rows = db.q("SELECT * FROM services WHERE device_id=?", (self.immich,))
+        self.assertEqual(len(rows), 1)                                               # ein Dienst, nicht zwei
+        self.assertEqual((rows[0]["name"], rows[0]["host"], rows[0]["url"], rows[0]["source"]), ("Immich", "immich.home.lan", "https://immich.home.lan", "caddy"))
+        services.del_service(rows[0]["id"])
+        services.sync_caddy(db.one("SELECT * FROM integrations WHERE kind='caddy'"), cert=lambda *a: None)
+        self.assertIsNone(db.one("SELECT id FROM services WHERE host='immich.home.lan'"))   # auch Caddy legt ihn nicht wieder an
+
     def pi(self, write=True):
         i = self.integ("pihole", {"host": "127.0.0.1", "port": "18781", "password": "app-passwort", "write": "1" if write else ""})
         services.sync_pihole(i)

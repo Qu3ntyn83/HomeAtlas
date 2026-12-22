@@ -230,6 +230,8 @@ Abgelaufene oder bald ablaufende Systeme und Container mit neuerem Image erschei
 
 Die Seite **Dienste** zeigt, unter welchen Namen ein Dienst erreichbar ist und auf welchem Gerät er läuft. Alle drei Anbindungen lesen nur.
 
+Dienste entstehen auch direkt aus den Geräten. Findet der Docker-Abgleich eine bekannte Anwendung wie Immich, n8n oder Paperless-ngx, legt HomeAtlas den Dienst selbst an: Adresse ist die IP des Docker-Hosts mit dem veröffentlichten Port. Container, die HomeAtlas nicht kennt, erscheinen auf der Seite Dienste als Vorschlag. Im Gerätepanel gibt es dazu **Als Dienst anlegen**. Löschst du einen automatisch angelegten Dienst, kommt er beim nächsten Abgleich nicht zurück.
+
 | Anbindung | liest | braucht |
 | --- | --- | --- |
 | Pi-hole (ab Version 6) | lokale DNS-Einträge und CNAMEs | App-Passwort (Einstellungen → Weboberfläche / API) |

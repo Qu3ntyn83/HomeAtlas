@@ -166,7 +166,9 @@ function showDevice(id, keep) {
   if (integ.length) h += '<h3>Anbindungen</h3>' + integ.map(i => `<div class="rowl"><b>${esc(S.kinds[i.kind].label)}</b><span class="muted">${esc(i.last_status || 'noch nicht synchronisiert')}</span>` +
     `<button class="btn sm" style="margin-left:auto" data-act="sync" data-id="${i.id}">Sync</button></div>`).join('');
   const svcs = (S.services || []).filter(x => x.device_id === id);
-  if (svcs.length) h += '<h3>Dienste</h3>' + svcs.map(x => `<div class="rowl"><img src="${svcIcon(x)}" width="18" height="18" alt="">${x.url ? `<a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.name)}</a>` : esc(x.name)}<span class="mono muted" style="margin-left:auto;font-size:12px">${esc(x.host || '')}</span></div>`).join('');
+  const svcOk = !ro() && d.type !== 'group' && !PASSIVE.has(d.type) && (d.url || ['container', 'vm', 'lxc', 'server', 'nas'].includes(d.type));
+  if (svcs.length || svcOk) h += '<h3>Dienste</h3>' + svcs.map(x => `<div class="rowl"><img src="${svcIcon(x)}" width="18" height="18" alt="">${x.url ? `<a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.name)}</a>` : esc(x.name)}<span class="mono muted" style="margin-left:auto;font-size:12px">${esc(x.host || '')}</span></div>`).join('') +
+    (svcOk ? `<div class="acts"><button class="btn sm" data-act="svcFromDev" data-id="${id}">+ Als Dienst anlegen</button></div>` : '');
   if (links.length) h += '<h3>Verbindungen</h3>' + links.map(l => {
     const o = dev(l.a_id === id ? l.b_id : l.a_id), mp = l.a_id === id ? l.a_port : l.b_port, op = l.a_id === id ? l.b_port : l.a_port;
     return `<div class="rowl">${mp ? `<span class="mono">${esc(mp)}</span><span class="muted">→</span>` : ''}<a href="#" data-act="show" data-id="${o ? o.id : 0}">${esc(o ? o.name : '?')}</a>` +

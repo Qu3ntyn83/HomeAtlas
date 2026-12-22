@@ -117,6 +117,7 @@ def sync_docker(integ):
     for ct in get("/containers/json?all=1"):
         name = (ct.get("Names") or ["/?"])[0].lstrip("/")
         pub = sorted({p["PublicPort"] for p in ct.get("Ports", []) if p.get("PublicPort")})
+        pmap = {str(p["PrivatePort"]): p["PublicPort"] for p in ct.get("Ports", []) if p.get("PublicPort") and p.get("PrivatePort") and p.get("Type", "tcp") == "tcp"}
         labels = ct.get("Labels") or {}
         running = ct.get("State") == "running"
         data = {"name": name, "type": "container", "parent_id": parent, "icon": icon_from_image(ct.get("Image", "")),
@@ -124,7 +125,8 @@ def sync_docker(integ):
                 "last_seen": db.now() if running else None, "ports": pub,
                 "url": f"http://{host}:{pub[0]}" if pub else None,
                 "meta": {"compose": labels.get("com.docker.compose.project"), "state": ct.get("Status"),
-                         "image": ct.get("Image", ""), "digests": digests.get(ct.get("ImageID")) or []}}
+                         "image": ct.get("Image", ""), "digests": digests.get(ct.get("ImageID")) or [], "portmap": pmap,
+                         "hostnet": (ct.get("HostConfig") or {}).get("NetworkMode") == "host"}}
         _upsert(integ, f"ctr/{name}", data)
         seen.add(f"ctr/{name}")
     _prune(integ, "ctr/", seen)
