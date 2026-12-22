@@ -149,7 +149,7 @@ def sync_qnap(integ):
                            os_name=f"{info['platform']} {info['fw']}".strip(), url=f"{scheme}://{host}:{port}")
     if newfw is not None:
         from .. import updates
-        updates.record(dev, "qnap", [{"key": "qnap:firmware", "title": "Firmware", "installed": info["fw"], "latest": newfw or None,
+        updates.record(dev["id"], "qnap", [{"key": "qnap:firmware", "title": "Firmware", "installed": info["fw"], "latest": newfw or None,
                                       "available": bool(newfw)}])
     disks = sum(1 for h in info["hw"] if h["label"].startswith("SCHACHT"))
     warn = f" · ⚠ {info['bad_disks']} Platte(n) mit SMART-Warnung" if info["bad_disks"] else ""
