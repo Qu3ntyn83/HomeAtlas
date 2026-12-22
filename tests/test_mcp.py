@@ -52,7 +52,9 @@ class McpTests(unittest.TestCase):
         n = self.client.post("/mcp", headers=self.keys["read"], json={"jsonrpc": "2.0", "method": "notifications/initialized"})
         self.assertEqual(n.status_code, 202)
         tools = self.rpc("tools/list").json()["result"]["tools"]
-        self.assertTrue(all(t["annotations"]["readOnlyHint"] for t in tools))
+        self.assertTrue(all(t["annotations"]["readOnlyHint"] for t in tools))          # Lese-Schlüssel sieht nur lesende Werkzeuge
+        wt = [t["name"] for t in self.rpc("tools/list", role="write").json()["result"]["tools"]]
+        self.assertIn("homeatlas_add_dns_record", wt)
         self.assertIn("homeatlas_overview", [t["name"] for t in tools])
         self.assertEqual(self.rpc("gibt/es/nicht").json()["error"]["code"], -32601)
         self.assertEqual(self.client.get("/mcp", headers=self.keys["read"]).status_code, 405)
@@ -82,6 +84,15 @@ class McpTests(unittest.TestCase):
             blob += self.rpc("tools/call", {"name": name, "arguments": {"id": self.fw}}, "write").text
         self.assertNotIn("GanzGeheim", blob)
         self.assertNotIn("enc1:", blob)
+
+    def test_write_tools_need_write_key(self):
+        self.assertIn("error", self.rpc("tools/call", {"name": "homeatlas_create_task", "arguments": {"title": "x"}}).json())
+        r = self.call("homeatlas_create_task", {"title": "Switch tauschen", "device_id": self.sw, "due": "2027-01-01"}, "write")
+        t = db.one("SELECT * FROM tasks WHERE id=?", (r["structuredContent"]["id"],))
+        self.assertEqual((t["title"], t["created_by"]), ("Switch tauschen", "Schlüssel „write“"))
+        self.call("homeatlas_complete_task", {"id": t["id"]}, "write")
+        self.assertTrue(db.one("SELECT done_at FROM tasks WHERE id=?", (t["id"],))["done_at"])
+        self.assertTrue(self.call("homeatlas_add_dns_record", {"name": "x.lan", "value": "1.2.3.4"}, "write")["isError"])   # keine Pi-hole-Anbindung
 
     def test_summary(self):
         s = self.client.get("/api/summary", headers=self.keys["read"]).json()

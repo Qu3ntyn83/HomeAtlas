@@ -220,3 +220,10 @@ Daten aus der OPNsense (beim Abgleich der Anbindung), abgeglichen mit der Dokume
 - abgeleitete Aufgaben aus Patchstand, Firmware und Zertifikaten, die von selbst verschwinden
 - Benachrichtigung bei überfälligen Aufgaben, Vorschläge für typische Wartungsaufgaben
 - Startseite je Browser wählbar (Topologie, Dashboard, Dienste, Aufgaben, Patchstand, Überwachung)
+
+## Schreiben und Zugriff von außen
+
+- Pi-hole: lokale A- und CNAME-Einträge anlegen und löschen, nur mit Schreib-Haken, mit Protokoll
+- Assistent **Dienst veröffentlichen**: Dienst, DNS-Eintrag und Caddy-Block in einem Schritt
+- MCP-Server mit lesenden und (mit Schlüssel „Ändern“) schreibenden Werkzeugen
+- Kurzstatus für Home Assistant

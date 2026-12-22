@@ -112,6 +112,42 @@ def t_recent_changes(a):
     return {"events": insights.get_history(limit=max(1, min(100, int(a.get("limit") or 30))))["events"]}
 
 
+# ---------------------------------------------------------------- schreibende Werkzeuge (nur mit dem Recht „Ändern“)
+def t_create_task(a):
+    from . import audit
+    row = tasks._clean({k: a.get(k) for k in ("title", "note", "device_id", "due", "every_days") if a.get(k) not in (None, "")}, True)
+    row.update({"created": db.now(), "created_by": audit.ACTOR.get()})
+    if row.get("every_days") and not row.get("due"):
+        row["due"] = db.now() + row["every_days"] * tasks.DAY
+    cols = list(row)
+    return {"id": db.x(f"INSERT INTO tasks({','.join(cols)}) VALUES({','.join('?' * len(cols))})", [row[k] for k in cols]), "title": row["title"]}
+
+
+def t_complete_task(a):
+    from . import audit
+    t = db.one("SELECT * FROM tasks WHERE id=?", (int(a.get("id") or 0),))
+    if not t:
+        raise ValueError("Aufgabe nicht gefunden")
+    now, who = db.now(), audit.ACTOR.get()
+    if t.get("every_days"):
+        db.x("UPDATE tasks SET last_done=?, last_by=?, due=?, told=NULL WHERE id=?", (now, who, now + t["every_days"] * tasks.DAY, t["id"]))
+    else:
+        db.x("UPDATE tasks SET done_at=?, last_done=?, last_by=? WHERE id=?", (now, now, who, t["id"]))
+    return {"ok": True, "title": t["title"], "recurring": bool(t.get("every_days"))}
+
+
+def t_add_dns(a):
+    return services.pihole_write("add", a.get("type") or "A", a.get("name"), a.get("value"))
+
+
+def t_remove_dns(a):
+    return services.pihole_write("del", a.get("type") or "A", a.get("name"), a.get("value") or "")
+
+
+def t_publish(a):
+    return services.publish({**a, "dns": "1" if a.get("set_dns") else ""})
+
+
 def _schema(props=None, required=()):
     return {"type": "object", "properties": props or {}, "required": list(required), "additionalProperties": False}
 
@@ -133,6 +169,26 @@ TOOLS = {
     "homeatlas_recent_changes": (t_recent_changes, "Letzte Änderungen an Geräten und Verbindungen (roh, mit Vorher/Nachher).",
                                  _schema({"limit": {"type": "integer", "minimum": 1, "maximum": 100}}), RO, "read"),
 }
+WR = {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": False, "openWorldHint": False}
+TOOLS.update({
+    "homeatlas_create_task": (t_create_task, "Eine Aufgabe anlegen. due als JJJJ-MM-TT, every_days für wiederkehrende Aufgaben.",
+                              _schema({"title": {"type": "string"}, "note": {"type": "string"}, "device_id": {"type": "integer"},
+                                       "due": {"type": "string"}, "every_days": {"type": "integer", "minimum": 0}}, ["title"]), WR, "write"),
+    "homeatlas_complete_task": (t_complete_task, "Eine eigene Aufgabe als erledigt markieren (wiederkehrende rücken weiter).",
+                                _schema({"id": {"type": "integer"}}, ["id"]), {**WR, "idempotentHint": True}, "write"),
+    "homeatlas_add_dns_record": (t_add_dns, "Lokalen DNS-Eintrag in Pi-hole anlegen (A: Name → IP, CNAME: Name → Name). Ändert ein fremdes System; "
+                                            "nur auf ausdrücklichen Wunsch des Nutzers. Steht danach im Protokoll.",
+                                 _schema({"name": {"type": "string"}, "value": {"type": "string"}, "type": {"type": "string", "enum": ["A", "CNAME"]}}, ["name", "value"]),
+                                 {**WR, "openWorldHint": True}, "write"),
+    "homeatlas_remove_dns_record": (t_remove_dns, "Lokalen DNS-Eintrag in Pi-hole löschen. Ändert ein fremdes System; nur auf ausdrücklichen Wunsch des Nutzers.",
+                                    _schema({"name": {"type": "string"}, "value": {"type": "string"}, "type": {"type": "string", "enum": ["A", "CNAME"]}}, ["name"]),
+                                    {**WR, "destructiveHint": True, "openWorldHint": True}, "write"),
+    "homeatlas_publish_service": (t_publish, "Dienst veröffentlichen: legt den Dienst in HomeAtlas an, setzt mit set_dns den internen DNS-Eintrag in Pi-hole "
+                                             "und liefert den Caddy-Block zum Einfügen. An Caddy ändert HomeAtlas nichts.",
+                                  _schema({"host": {"type": "string"}, "device_id": {"type": "integer"}, "port": {"type": "integer"},
+                                           "name": {"type": "string"}, "set_dns": {"type": "boolean"}}, ["host", "device_id", "port"]),
+                                  {**WR, "openWorldHint": True}, "write"),
+})
 
 
 def allowed(role):

@@ -12,6 +12,7 @@ entstehen Dienste von selbst; alles Weitere (Name, Icon, Notiz, Kachel) gehört 
 import datetime
 import ipaddress
 import json
+import re
 import socket
 import ssl
 import urllib.error
@@ -20,7 +21,7 @@ import urllib.request
 
 from fastapi import APIRouter, Body, HTTPException
 
-from . import connectors, db, vault
+from . import audit, connectors, db, vault
 
 router = APIRouter()
 CERT_WARN_DAYS = 14
@@ -123,6 +124,20 @@ class PiHole:
 
     def __exit__(self, *a):
         self.close()
+
+    def change(self, method, kind, value):
+        """Einen Eintrag anlegen (PUT) oder löschen (DELETE). kind: hosts | cnameRecords, value: die Zeile wie in Pi-hole."""
+        try:
+            return self.call(method, f"/config/dns/{kind}/" + urllib.parse.quote(value, safe=""))
+        except urllib.error.HTTPError as e:
+            if e.code == 403:
+                raise RuntimeError("Pi-hole lehnt die Änderung ab: Ein App-Passwort darf nur schreiben, wenn in Pi-hole "
+                                   "webserver.api.app_sudo eingeschaltet ist.") from None
+            if e.code == 400:
+                raise RuntimeError("Pi-hole lehnt den Eintrag ab – es gibt ihn vermutlich schon.") from None
+            if e.code == 404:
+                raise RuntimeError("Pi-hole kennt diesen Eintrag nicht (mehr).") from None
+            raise
 
     def records(self):
         hosts = (((self.call("GET", "/config/dns/hosts").get("config") or {}).get("dns") or {}).get("hosts")) or []
@@ -418,7 +433,9 @@ def overview():
             row["note"] = "Zu dieser Adresse ist kein Gerät dokumentiert."
         rest.append(row)
     findings += [f"{s['name']}: {t}" for s in services for t in s["notes"]]
-    return {"services": services, "names": rest, "findings": findings,
+    pw = any(str((i.get("config") or {}).get("write") or "").lower() in ("1", "true", "on", "yes")
+             for i in db.q("SELECT config FROM integrations WHERE kind='pihole' AND enabled=1"))
+    return {"services": services, "names": rest, "findings": findings, "pihole_write": pw, "proxy": proxy_address(),
             "sources": {k: k in kinds for k in ("pihole", "opnsense", "caddy", "cloudflare")}}
 
 
@@ -445,7 +462,142 @@ def cert_alerts():
         db.x("INSERT INTO settings(key,value) VALUES('cert_told',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (json.dumps(keep),))
 
 
+# ---------------------------------------------------------------- Schreiben: Pi-hole
+HOSTNAME = re.compile(r"^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$")
+
+
+def _pihole(integration_id=None):
+    rows = db.q("SELECT * FROM integrations WHERE kind='pihole' AND enabled=1 ORDER BY id")
+    integ = next((i for i in rows if not integration_id or i["id"] == int(integration_id)), None)
+    if not integ:
+        raise HTTPException(400, "Keine Pi-hole-Anbindung eingerichtet")
+    if str((integ.get("config") or {}).get("write") or "").lower() not in ("1", "true", "on", "yes"):
+        raise HTTPException(403, "Änderungen sind in der Pi-hole-Anbindung nicht erlaubt (Haken „Lokale DNS-Einträge anlegen und löschen erlauben“)")
+    if vault.locked(integ.get("config")):
+        raise HTTPException(400, vault.LOCKED_MSG)
+    return integ
+
+
+def pihole_write(op, rtype, name, value, integration_id=None):
+    """op add|del, rtype A|CNAME. Jede Änderung steht im Protokoll. Danach wird neu eingelesen."""
+    integ = _pihole(integration_id)
+    name, value, rtype = _norm(name), _norm(value), (rtype or "A").upper()
+    if not HOSTNAME.match(name):
+        raise HTTPException(400, "Ungültiger Name")
+    if rtype == "CNAME":
+        if (op == "add" or value) and (not HOSTNAME.match(value) or value == name):
+            raise HTTPException(400, "Ein CNAME braucht einen anderen Namen als Ziel")
+        kind, line = "cnameRecords", f"{name},{value}"
+    elif rtype == "A":
+        if (op == "add" or value) and not _is_ip(value):
+            raise HTTPException(400, "Ungültige IP-Adresse")
+        kind, line = "hosts", f"{value} {name}"
+    else:
+        raise HTTPException(400, "Nur A- und CNAME-Einträge")
+    old = db.q("SELECT * FROM names WHERE integration_id=? AND name=? AND rtype!='ROUTE'", (integ["id"], name))
+    if op == "add":
+        if old:
+            raise HTTPException(400, f"{name} gibt es in Pi-hole schon ({old[0]['rtype']} → {old[0]['value']})")
+        method = "PUT"
+    elif op == "del":
+        rec = next((r for r in old if r["rtype"] in (rtype, "AAAA" if rtype == "A" else rtype) and (not value or r["value"] == value)), None)
+        if not rec:
+            raise HTTPException(404, "Eintrag nicht gefunden – bitte neu einlesen")
+        line = (rec.get("meta") or {}).get("raw") or line
+        if kind == "hosts" and len(line.split()) > 2 or kind == "cnameRecords" and len([p for p in line.split(",") if p and not p.isdigit()]) > 2:
+            raise HTTPException(400, "Diese Zeile enthält mehrere Namen. Bitte direkt in Pi-hole ändern, damit die anderen Namen erhalten bleiben.")
+        method, value = "DELETE", rec["value"]
+    else:
+        raise HTTPException(400, "Unbekannte Aktion")
+    target = "Pi-hole " + (integ.get("name") or (integ.get("config") or {}).get("host") or "")
+    with audit.track(target.strip(), ("DNS-Eintrag anlegen" if op == "add" else "DNS-Eintrag löschen"), {"name": name, "typ": rtype, "ziel": value}):
+        try:
+            with PiHole(integ["config"]) as p:
+                p.change(method, kind, line)
+                _replace(integ, "pihole", p.records())
+        except HTTPException:
+            raise
+        except Exception as e:  # noqa: BLE001
+            raise HTTPException(502, connectors.explain(e, "Pi-hole")) from None
+    return {"ok": True, "name": name, "rtype": rtype, "value": value}
+
+
+def proxy_address():
+    """Adresse, unter der der Reverse Proxy Anfragen annimmt – aus der Caddy-Anbindung."""
+    r = db.one("SELECT meta FROM names WHERE rtype='ROUTE' AND meta LIKE '%proxy_ip%' LIMIT 1")
+    if r and (r.get("meta") or {}).get("proxy_ip"):
+        return r["meta"]["proxy_ip"]
+    i = db.one("SELECT config FROM integrations WHERE kind='caddy' AND enabled=1 ORDER BY id LIMIT 1")
+    if not i:
+        return ""
+    c = i["config"] or {}
+    return _resolve((c.get("proxy") or "").strip() or connectors.endpoint(c, 2019, "http")[1])
+
+
+def publish(d):
+    """Dienst veröffentlichen: Dienst anlegen, internen DNS-Eintrag setzen und den Caddy-Block zum Einfügen liefern.
+    An Caddy selbst ändert HomeAtlas nichts: Die Konfiguration gehört ins Caddyfile, sonst ist sie beim nächsten Neuladen weg."""
+    host = _norm(d.get("host"))
+    if not HOSTNAME.match(host) or "." not in host:
+        raise HTTPException(400, "Bitte einen vollständigen Namen angeben, zum Beispiel immich.home.lan")
+    dev = db.one("SELECT * FROM devices WHERE id=?", (int(d.get("device_id") or 0),))
+    if not dev:
+        raise HTTPException(400, "Gerät nicht gefunden")
+    try:
+        port = int(d.get("port") or 0)
+    except (TypeError, ValueError):
+        port = 0
+    if not 1 <= port <= 65535:
+        raise HTTPException(400, "Port zwischen 1 und 65535 angeben")
+    target_dev = dev
+    while target_dev and not target_dev.get("ip") and target_dev.get("parent_id"):      # Container: die Adresse hat der Host
+        target_dev = db.one("SELECT * FROM devices WHERE id=?", (target_dev["parent_id"],))
+    ip = (target_dev or {}).get("ip")
+    if not ip:
+        raise HTTPException(400, f"{dev['name']} hat keine IP-Adresse – ohne Ziel lässt sich nichts veröffentlichen")
+    proxy = proxy_address()
+    scheme = "https" if str(d.get("upstream_tls") or "") in ("1", "true", "on") else "http"
+    upstream = ("localhost" if proxy and ip == proxy else ip) + f":{port}"
+    steps = []
+    s = db.one("SELECT id FROM services WHERE host=?", (host,))
+    if s:
+        db.x("UPDATE services SET device_id=? WHERE id=?", (dev["id"], s["id"]))
+        sid = s["id"]
+        steps.append({"ok": True, "text": "Dienst war schon angelegt, Gerät aktualisiert."})
+    else:
+        label = (d.get("name") or "").strip()[:80] or host.split(".")[0].capitalize()
+        sid = db.x("INSERT INTO services(name,host,url,icon,device_id,source) VALUES(?,?,?,?,?,'manual')",
+                   (label, host, ("https://" if proxy else "http://") + host + ("" if proxy else f":{port}"), host.split(".")[0], dev["id"]))
+        steps.append({"ok": True, "text": f"Dienst „{label}“ in HomeAtlas angelegt."})
+    dns_to = proxy or ip
+    if str(d.get("dns") or "") in ("1", "true", "on", "True"):
+        try:
+            pihole_write("add", "A", host, dns_to)
+            steps.append({"ok": True, "text": f"Pi-hole: {host} zeigt jetzt auf {dns_to}."})
+        except HTTPException as e:
+            steps.append({"ok": False, "text": "Pi-hole: " + str(e.detail)})
+    else:
+        steps.append({"ok": None, "text": f"DNS: {host} muss auf {dns_to} zeigen (nicht von HomeAtlas gesetzt)."})
+    block = ""
+    if proxy:
+        block = f"{host} {{\n\treverse_proxy {'https://' if scheme == 'https' else ''}{upstream}\n}}\n"
+        steps.append({"ok": None, "text": "Caddy: den Block unten ins Caddyfile einfügen und Caddy neu laden (caddy reload). Danach erscheint die Route beim nächsten Abgleich."})
+    else:
+        steps.append({"ok": None, "text": "Kein Caddy angebunden: der Name zeigt direkt auf das Gerät."})
+    return {"service_id": sid, "steps": steps, "caddy_block": block, "dns_target": dns_to, "upstream": upstream}
+
+
 # ---------------------------------------------------------------- API
+@router.post("/api/names/pihole")
+def names_pihole(d: dict = Body(...)):
+    return pihole_write(d.get("op"), d.get("rtype"), d.get("name"), d.get("value"), d.get("integration_id"))
+
+
+@router.post("/api/services/publish")
+def post_publish(d: dict = Body(...)):
+    return publish(d)
+
+
 @router.get("/api/services")
 def get_services():
     return overview()
