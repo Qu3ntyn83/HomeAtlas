@@ -74,6 +74,9 @@ CREATE TABLE IF NOT EXISTS services(
   pinned INTEGER DEFAULT 1, sort INTEGER DEFAULT 0, source TEXT DEFAULT 'manual', meta TEXT DEFAULT '{}');
 CREATE TABLE IF NOT EXISTS reports(
   id INTEGER PRIMARY KEY, device_id INTEGER, host TEXT, ips TEXT, received REAL, data TEXT);
+CREATE TABLE IF NOT EXISTS tasks(
+  id INTEGER PRIMARY KEY, title TEXT NOT NULL, note TEXT, device_id INTEGER, area TEXT, due REAL, every_days INTEGER DEFAULT 0,
+  done_at REAL, last_done REAL, last_by TEXT, created REAL, created_by TEXT, told REAL);
 CREATE TABLE IF NOT EXISTS sessions(
   token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL, created REAL, expires REAL, ua TEXT);
 """
@@ -219,6 +222,7 @@ def delete_device(did):
     x("UPDATE integrations SET device_id=NULL WHERE device_id=?", (did,))
     x("UPDATE services SET device_id=NULL WHERE device_id=?", (did,))
     x("DELETE FROM reports WHERE device_id=?", (did,))
+    x("UPDATE tasks SET device_id=NULL WHERE device_id=?", (did,))
     for w in q("SELECT id, aps FROM wlans"):
         if did in (w["aps"] or []):
             update("wlans", w["id"], {"aps": [a for a in w["aps"] if a != did]})

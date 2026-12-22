@@ -13,14 +13,14 @@ from fastapi import Body, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from . import auth, backup, connectors, db, importer, ipam, monitor, notify, scanner, types, updates, insights, audit, vault, services, reports
+from . import auth, backup, connectors, db, importer, ipam, monitor, notify, scanner, types, updates, insights, audit, vault, services, reports, tasks
 
 STATIC = Path(__file__).parent / "static"
 ICON_CACHE = db.DATA / "icons"
 ICON_SOURCES = ["https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/{}.svg",
                 "https://raw.githubusercontent.com/homarr-labs/dashboard-icons/main/svg/{}.svg"]
 _icon_miss = {}
-VERSION = "0.33.0"
+VERSION = "0.34.0"
 
 
 def _build_id():
@@ -70,6 +70,7 @@ app.include_router(insights.router)
 app.include_router(audit.router)
 app.include_router(services.router)
 app.include_router(reports.router)
+app.include_router(tasks.router)
 
 
 def _scheduler():
@@ -79,6 +80,7 @@ def _scheduler():
             connectors.due_syncs()
             services.cert_alerts()
             reports.tick()
+            tasks.tick()
             scanner.due_scans()
         except Exception as e:  # noqa: BLE001
             print("scheduler:", e, flush=True)
@@ -518,6 +520,7 @@ def export():
     data["types"] = db.q("SELECT * FROM types")
     data["notifiers"] = db.q("SELECT * FROM notifiers")
     data["services"] = db.q("SELECT * FROM services")
+    data["tasks"] = db.q("SELECT * FROM tasks")
     data["icons"] = {f.name: base64.b64encode(f.read_bytes()).decode() for f in sorted(types.UPLOADS.glob("*")) if f.is_file()} if types.UPLOADS.exists() else {}
     return JSONResponse(data, headers={"Content-Disposition": 'attachment; filename="homeatlas-export.json"'})
 
@@ -552,6 +555,12 @@ def restore(data: dict = Body(...)):
             for row in data["services"]:
                 cols = [k for k in row if k in scols]
                 c.execute(f"INSERT INTO services({','.join(cols)}) VALUES({','.join('?' * len(cols))})", [db._enc(row[k]) for k in cols])
+        if "tasks" in data:                                  # Aufgaben (ab 0.34)
+            c.execute("DELETE FROM tasks")
+            tcols = [r[1] for r in c.execute("PRAGMA table_info(tasks)")]
+            for row in data["tasks"]:
+                cols = [k for k in row if k in tcols]
+                c.execute(f"INSERT INTO tasks({','.join(cols)}) VALUES({','.join('?' * len(cols))})", [row[k] for k in cols])
         if "types" in data:                                  # ältere Exporte kennen keine eigenen Typen
             c.execute("DELETE FROM types")
             for row in data["types"]:

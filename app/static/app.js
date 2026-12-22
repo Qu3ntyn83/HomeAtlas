@@ -77,14 +77,14 @@ async function renderInsights() {
   const generation = ++insightsGeneration;
   main.innerHTML = '<div class="page"><h2>Dashboard</h2><p class="muted">Lade Infrastruktur…</p></div>';
   try {
-    const [d,h] = await Promise.all([api('GET','/api/insights/dashboard'),api('GET','/api/insights/history?limit=200')]);
+    const [d,h,lg] = await Promise.all([api('GET','/api/insights/dashboard'),api('GET','/api/insights/history?limit=200'),api('GET','/api/lage').catch(() => null)]);
     if (view !== 'insights' || generation !== insightsGeneration) return;
     const name = id => S.devices.find(x => x.id === id)?.name || 'Gerät #' + id;
     const cards = [['Geräte',d.devices],['Online',d.statuses.online || 0],['Offline',d.statuses.offline || 0],['Weitere Status',d.devices-(d.statuses.online||0)-(d.statuses.offline||0)],['Neue Funde',d.pending_discoveries],['Doppelte IPs',d.duplicate_ips.length]];
     const pickable = S.devices.filter(x => x.type !== 'group').sort((a, b) => a.name.localeCompare(b.name, 'de'));
     const off = pickable.filter(x => x.status === 'offline').slice(0, 6);
     if (insPick && !dev(+insPick)) insPick = '';
-    main.innerHTML = '<div class="page"><div class="bar"><h2>Dashboard</h2><button class="btn" id="ins-refresh">Aktualisieren</button></div><div class="ins-grid">'+cards.map(([label,value])=>'<div class="ins-card"><span class="muted">'+esc(label)+'</span><strong>'+esc(String(value))+'</strong></div>').join('')+'</div><section class="ins-card"><h3>Potenzielle IP-Konflikte</h3>'+ (d.duplicate_ips.map(x=>'<p>'+esc(x.ip)+' · '+esc(x.device_ids.map(name).join(', '))+'</p>').join('') || '<p class="muted">Keine doppelten IPs gefunden.</p>')+'</section>' +
+    main.innerHTML = '<div class="page"><div class="bar"><h2>Dashboard</h2><button class="btn" id="ins-refresh">Aktualisieren</button></div><div class="ins-grid">'+cards.map(([label,value])=>'<div class="ins-card"><span class="muted">'+esc(label)+'</span><strong>'+esc(String(value))+'</strong></div>').join('')+'</div>' + (lg && lg.areas.length ? '<h3 class="faint" style="margin:6px 0 8px">Lage nach Bereich</h3>' + lageHtml(lg) : '') + '<section class="ins-card"><h3>Potenzielle IP-Konflikte</h3>'+ (d.duplicate_ips.map(x=>'<p>'+esc(x.ip)+' · '+esc(x.device_ids.map(name).join(', '))+'</p>').join('') || '<p class="muted">Keine doppelten IPs gefunden.</p>')+'</section>' +
       '<section class="ins-card"><h3>Was passiert, wenn ein Gerät ausfällt?</h3><p class="muted">Wähle ein Gerät aus. HomeAtlas zeigt, was mit ausfällt und was die Verbindung verliert.</p>' +
       '<label class="ins-pick"><span>Gerät</span><select id="ins-device" class="inp"><option value="">Gerät auswählen …</option>' + pickable.map(x => `<option value="${Number(x.id)}"${String(x.id) === insPick ? ' selected' : ''}>${esc([x.name, TYPES[x.type], x.ip].filter(Boolean).join(' · '))}</option>`).join('') + '</select></label>' +
       (off.length ? '<p class="ins-off"><span class="muted">Gerade nicht erreichbar:</span> ' + off.map(x => `<button class="btn sm" data-inspick="${x.id}"><span class="dot offline"></span> ${esc(x.name)}</button>`).join(' ') + '</p>' : '') +
@@ -306,7 +306,7 @@ async function load(silent) {
 }
 function render() {
   main.className = view === 'topo' ? 'canvas' : '';
-  ({insights: renderInsights, topo: renderTopo, monitor: renderMonitor, racks: renderRacks, nets: renderNets, ipam: renderIpam, types: renderTypes, finds: renderFinds, integ: renderInteg, system: renderSystem, services: renderServices, patch: renderPatch})[view]();
+  ({insights: renderInsights, topo: renderTopo, monitor: renderMonitor, racks: renderRacks, nets: renderNets, ipam: renderIpam, types: renderTypes, finds: renderFinds, integ: renderInteg, system: renderSystem, services: renderServices, patch: renderPatch, tasks: renderTasks})[view]();
 }
 // Seitenmenü: am Desktop ein-/ausklappbar (gemerkt), am Handy als Schublade
 const navStore = v => { try { if (v === undefined) return localStorage.getItem('homeatlas.nav'); localStorage.setItem('homeatlas.nav', v); } catch (e) { /* ohne Speicher gilt die Wahl bis zum Neuladen */ } return null; };
@@ -1670,6 +1670,56 @@ async function patchPackages(id) {
   } catch (e) { toast(e.message, true); }
 }
 
+// ------------------------------------------------------------ Aufgaben und Lage
+let TASKS = null, taskGen = 0, taskDone = false;
+const TASK_PRESETS = [['Wiederherstellung einer Sicherung testen', 90], ['Zugangsdaten-Schlüssel und Export sicher ablegen', 180], ['USV: Batterie und Laufzeit prüfen', 180],
+  ['Firewall-Regeln und Portfreigaben durchsehen', 180], ['Staubfilter und Lüfter im Rack reinigen', 90], ['Nicht mehr genutzte Konten und API-Schlüssel entfernen', 180], ['Dokumentation mit der Wirklichkeit abgleichen', 90]];
+const dueTxt = (t, now) => { if (!t.due) return 'ohne Termin'; const d = Math.round((t.due - now) / 86400); return d < -1 ? `seit ${-d} Tagen fällig` : d < 0 ? 'seit gestern fällig' : d === 0 ? 'heute fällig' : d === 1 ? 'morgen fällig' : `in ${d} Tagen`; };
+function lageHtml(l) {
+  if (!l || !l.areas.length) return '';
+  const item = (cls, html) => `<div class="lgi"><span class="dot ${cls}"></span><span>${html}</span></div>`;
+  return `<div class="lage">${l.areas.map(a => {
+    const lines = [...a.offline.slice(0, 4).map(d => item('offline', `<a href="#" data-act="show" data-id="${d.id}">${esc(d.name)}</a> ist nicht erreichbar`)),
+      a.offline.length > 4 ? item('offline', `${a.offline.length - 4} weitere nicht erreichbar`) : '',
+      a.checks.length ? item('offline', `<a href="#" data-act="goView" data-v="monitor">${a.checks.length} ${a.checks.length === 1 ? 'Check schlägt' : 'Checks schlagen'} fehl</a>`) : '',
+      ...a.todo.slice(0, 3).map(t => item(t.level === 'bad' ? 'offline' : 'warn', `<a href="#" data-act="goView" data-v="${t.view}">${esc(t.title)}</a>`)),
+      a.todo.length > 3 ? item('warn', `<a href="#" data-act="goView" data-v="tasks">${a.todo.length - 3} weitere Punkte</a>`) : '',
+      ...a.tasks.slice(0, 2).map(t => item(t.state === 'overdue' ? 'offline' : 'warn', `<a href="#" data-act="goView" data-v="tasks">${esc(t.title)}</a>`))].filter(Boolean);
+    return `<section class="lg ${a.level}"><h3><span class="dot ${a.level === 'bad' ? 'offline' : a.level === 'warn' ? 'warn' : 'online'}"></span>${esc(a.label)}<span class="muted">${a.devices} ${a.devices === 1 ? 'Gerät' : 'Geräte'}</span></h3>` +
+      (lines.join('') || '<div class="lgi muted">Alles in Ordnung.</div>') + '</section>'; }).join('')}</div>`;
+}
+async function renderTasks(keep) {
+  const gen = ++taskGen;
+  if (!keep || !TASKS) main.innerHTML = '<div class="page"><h2>Aufgaben</h2><p class="muted">Lade …</p></div>';
+  let lage;
+  try { [TASKS, lage] = await Promise.all([api('GET', '/api/tasks'), api('GET', '/api/lage')]); } catch (e) { if (view === 'tasks') main.innerHTML = `<div class="page"><h2>Aufgaben</h2><p class="muted">${esc(e.message)}</p></div>`; return; }
+  if (view !== 'tasks' || gen !== taskGen) return;
+  const T = TASKS, w = !ro();
+  const row = t => `<div class="rowl task ${t.state}"><button class="tick" data-act="taskDone" data-id="${t.id}" aria-label="${esc(t.title)} erledigen" title="Erledigt"${w ? '' : ' disabled'}></button>` +
+    `<div style="flex:1;min-width:0"><b>${esc(t.title)}</b><div class="muted" style="font-size:12.5px">${[`<span class="lv ${t.state === 'overdue' ? 'bad' : t.state === 'soon' ? 'warn' : ''}">${dueTxt(t, T.now)}</span>`,
+      t.every_days ? `alle ${t.every_days} Tage` : '', t.device ? `<a href="#" data-act="show" data-id="${t.device_id}">${esc(t.device)}</a>` : '', t.last_done ? `zuletzt ${stamp(t.last_done)}${t.last_by ? ' von ' + esc(t.last_by) : ''}` : ''].filter(Boolean).join(' · ')}</div>` +
+    (t.note ? `<div style="font-size:12.5px;white-space:pre-wrap">${esc(t.note)}</div>` : '') + `</div>${w ? `<button class="btn sm" data-act="taskEdit" data-id="${t.id}" aria-label="${esc(t.title)} bearbeiten">✎</button>` : ''}</div>`;
+  const have = new Set(T.tasks.map(t => t.title)), presets = TASK_PRESETS.filter(([n]) => !have.has(n));
+  let h = `<div class="page" style="max-width:1100px"><div class="bar"><h2>Aufgaben</h2>${w ? '<button class="btn pri" data-act="taskNew">+ Aufgabe</button>' : ''}</div>` +
+    `<h3 class="faint" style="margin-top:0">Lage nach Bereich</h3>${lageHtml(lage) || '<p class="muted">Noch keine Geräte.</p>'}` +
+    `<h3 class="faint" style="margin-top:24px">Eigene Aufgaben (${T.tasks.length})</h3><div class="box">${T.tasks.map(row).join('') || '<p class="muted" style="margin:0">Keine offenen Aufgaben.</p>'}</div>`;
+  if (w && presets.length) h += `<p class="muted" style="font-size:12.5px;margin:10px 0 0">Vorschläge für wiederkehrende Aufgaben: ${presets.map(([n, d]) => `<button class="btn sm" data-act="taskPreset" data-n="${esc(n)}" data-d="${d}" style="margin:2px">+ ${esc(n)} (alle ${d} Tage)</button>`).join('')}</p>`;
+  h += `<h3 class="faint" style="margin-top:24px">Aus dem Zustand (${T.derived.length})</h3><div class="box">${T.derived.map(t => `<div class="rowl" style="flex-wrap:wrap"><span class="dot ${t.level === 'bad' ? 'offline' : 'warn'}"></span>` +
+    `<a href="#" data-act="goView" data-v="${t.view}"><b>${esc(t.title)}</b></a><span class="muted">${esc(t.detail || '')}</span>${t.device_id ? `<a href="#" style="margin-left:auto" data-act="show" data-id="${t.device_id}">Gerät</a>` : ''}</div>`).join('') || '<p class="muted" style="margin:0">Nichts zu tun.</p>'}` +
+    `<p class="muted" style="font-size:12.5px;margin:10px 0 0">Diese Punkte liest HomeAtlas aus Patchstand, Firmware und Zertifikaten. Sie verschwinden von selbst, sobald die Ursache behoben ist.</p></div>`;
+  if (T.done.length) h += `<p style="margin-top:14px"><button class="btn sm" data-act="taskDoneShow">${taskDone ? 'Erledigte ausblenden' : `Erledigte zeigen (${T.done.length})`}</button></p>` +
+    (taskDone ? `<div class="box">${T.done.map(t => `<div class="rowl"><span class="muted" style="text-decoration:line-through">${esc(t.title)}</span><span class="muted" style="margin-left:auto;font-size:12px">${stamp(t.done_at)}${t.last_by ? ' · ' + esc(t.last_by) : ''}</span>${w ? `<button class="btn sm" data-act="taskUndo" data-id="${t.id}">Wieder öffnen</button>` : ''}</div>`).join('')}</div>` : '');
+  main.innerHTML = h + '</div>';
+}
+function taskForm(t) {
+  const isNew = !t.id, iso = t.due ? new Date(t.due * 1000 - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10) : '';
+  openForm(isNew ? 'Neue Aufgabe' : 'Aufgabe', [['title', 'Was ist zu tun?'], [['due', 'Fällig am', 'date'], ['every_days', 'Wiederholen alle … Tage (leer = einmalig)', 'number']],
+    ['device_id', 'Gehört zu Gerät', 'select', [['', '– keinem –'], ...S.devices.filter(d => d.type !== 'group' && !PASSIVE.has(d.type)).sort((a, b) => a.name.localeCompare(b.name, 'de')).map(d => [d.id, d.name])]],
+    ['area', 'Bereich (leer = wie das Gerät)', 'select', [['', '– automatisch –'], ...Object.entries(TASKS ? TASKS.areas : {})]], ['note', 'Notiz', 'area']],
+    {...t, due: iso, every_days: t.every_days || ''}, async d => { await api(isNew ? 'POST' : 'PUT', '/api/tasks' + (isNew ? '' : '/' + t.id), d); renderTasks(true); },
+    isNew ? '' : `<button class="btn bad" type="button" data-act="taskDel" data-id="${t.id}">Löschen</button>`);
+}
+
 function renderInteg() {
   const open = [];
   for (const d of S.devices) for (const [n, s] of ((d.meta || {}).suggestions || []).entries())
@@ -1795,6 +1845,7 @@ function renderSystem() {
     `<label>Aktuelles Passwort<input name="current" type="password" autocomplete="current-password" required></label>` +
     `<label>Neues Passwort<input name="new" type="password" autocomplete="new-password" minlength="10" required></label></div>` +
     `<div class="acts" style="margin:0"><button class="btn">Passwort ändern</button></div></form></div>` +
+    `<h3 class="faint" style="margin-top:24px">Startseite</h3><div class="box"><label class="ins-pick" style="margin:0"><span>Diese Seite öffnet sich nach dem Anmelden (gilt für diesen Browser)</span><select class="inp" id="startsel">${[['topo', 'Topologie'], ['insights', 'Dashboard'], ['services', 'Dienste'], ['tasks', 'Aufgaben'], ['patch', 'Patchstand'], ['monitor', 'Überwachung']].map(([k, l]) => `<option value="${k}"${(localStorage.getItem('homeatlas.start') || 'topo') === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label></div>` +
     `<h3 class="faint" style="margin-top:24px">Gerätetypen &amp; Icons</h3><div class="box tsys"><div class="tprev">${S.types.filter(t => !t.hidden && !PASSIVE.has(t.key)).slice(0, 14).map(t => `<img src="${iconUrl(typeIcon(t.key))}" alt="" width="22" height="22" title="${esc(t.label)}">`).join('')}</div>` +
     `<p class="muted" style="margin:8px 0 12px;font-size:12.5px">${S.types.length} Typen, davon ${S.types.filter(t => t.custom).length} eigene · ${(S.icons || []).length} eigene Icons. Bezeichnung, Icon, Bereich und Erkennung anpassen, eigene Typen anlegen, Icons hochladen.</p>` +
     `<button class="btn" data-act="goTypes">Typen &amp; Icons verwalten</button></div>`;
@@ -1836,6 +1887,7 @@ function renderSystem() {
     `Zurückspielen: Container stoppen, <code>rm -f data/homeatlas.db-wal data/homeatlas.db-shm</code>, <code>tar -xzf data/backups/&lt;Datei&gt; -C data</code>, Container starten.</p></div>`;
   else if (S.role === 'write') h += `<h3 class="faint" style="margin-top:24px">Daten</h3><div class="box"><button class="btn" data-act="pick" data-kind="inventory">inventory.yaml importieren</button></div>`;
   main.innerHTML = h + `<p class="faint" style="font-size:12px;margin-top:18px">${S.devices.length} Geräte · ${S.links.length} Verbindungen · ${S.vlans.length} Netzwerke · ${S.racks.length} Racks<br><span class="mono">HomeAtlas ${esc(S.version)} · Build ${esc(S.build)}</span></p></div>`;
+  $('#startsel').addEventListener('change', e => { try { localStorage.setItem('homeatlas.start', e.target.value); toast('Startseite gespeichert'); } catch (x) { toast('Der Browser erlaubt das Speichern nicht', true); } });
   $('#pwf').addEventListener('submit', async e => {
     e.preventDefault();
     try { await api('POST', '/api/auth/password', vals(e.target)); e.target.reset(); toast('Passwort geändert – andere Sitzungen wurden abgemeldet'); }
@@ -1912,6 +1964,14 @@ function loadAudit() {
 
 // ------------------------------------------------------------ Aktionen
 const ACT = {
+  goView: d => { const b = $(`#side button[data-view="${d.v}"]`); if (b) b.click(); },
+  taskNew: () => taskForm({}),
+  taskEdit: d => { const t = TASKS && TASKS.tasks.find(x => x.id === +d.id); if (t) taskForm(t); },
+  taskDone: d => run(async () => { await api('POST', `/api/tasks/${d.id}/done`, {}); renderTasks(true); }, 'Erledigt'),
+  taskUndo: d => run(async () => { await api('POST', `/api/tasks/${d.id}/done`, {undo: true}); renderTasks(true); }, 'Wieder offen'),
+  taskDel: d => { if (confirm('Aufgabe löschen?')) run(async () => { await api('DELETE', '/api/tasks/' + d.id); closePanel(); renderTasks(true); }, 'Gelöscht'); },
+  taskPreset: d => run(async () => { await api('POST', '/api/tasks', {title: d.n, every_days: +d.d}); renderTasks(true); }, 'Aufgabe angelegt'),
+  taskDoneShow: () => { taskDone = !taskDone; renderTasks(true); },
   patchRefresh: () => renderPatch(true),
   patchPk: d => patchPackages(+d.id),
   patchAssign: d => openForm(`${esc(d.host)} zuordnen`, [['device_id', 'Gerät', 'select', S.devices.filter(x => x.type !== 'group' && !PASSIVE.has(x.type)).sort((a, b) => a.name.localeCompare(b.name, 'de')).map(x => [x.id, x.name])]], {}, async v => { await api('POST', `/api/reports/${d.id}/assign`, v); await load(true); renderPatch(true); }),
@@ -2699,7 +2759,7 @@ function navForm(l) {
     $('[name=icon]', f).dispatchEvent(new Event('input', {bubbles: true}));
   });
 }
-const READ_OK = new Set(['goTypes', 'ipamTab', 'ipamNet', 'ipamDnsFilter', 'ipamCellOpen', 'ipamCopy', 'ipamShow', 'monArea', 'viewMode', 'close', 'cancel', 'show', 'goFinds', 'fit', 'vfilter', 'svgExport', 'logout', 'netMode', 'netSort', 'netCsv', 'jump']);
+const READ_OK = new Set(['goTypes', 'ipamTab', 'ipamNet', 'ipamDnsFilter', 'ipamCellOpen', 'ipamCopy', 'ipamShow', 'monArea', 'viewMode', 'close', 'cancel', 'show', 'goFinds', 'fit', 'vfilter', 'svgExport', 'logout', 'netMode', 'netSort', 'netCsv', 'jump', 'bundle', 'svcMode', 'patchRefresh', 'patchPk', 'goView', 'taskDoneShow']);
 const ro = () => S && S.role === 'read';
 document.head.insertAdjacentHTML('beforeend', '<style>' + Object.keys(ACT).filter(a => !READ_OK.has(a)).map(a => `body.ro [data-act="${a}"]`).join(',') + '{display:none!important}body.ro .rbody{cursor:default}body.ro .rdev{cursor:pointer}</style>');
 document.addEventListener('click', e => {
@@ -2714,6 +2774,7 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && !panel.hid
 (async () => {
   try { await Promise.all(['400 13px "Fira Sans"', '600 13px "Fira Sans"', '700 19px "Fira Sans"', '500 13px "Fira Sans"', '400 12px "Fira Code"', '500 12px "Fira Code"'].map(f => document.fonts.load(f))); } catch (e) { /* Fallback-Schrift */ }
   await load();
+  try { const st = localStorage.getItem('homeatlas.start'); const b = st && st !== 'topo' && $(`#side button[data-view="${st}"]`); if (b) b.click(); } catch (e) { /* ohne Speicher bleibt es bei der Topologie */ }
   setInterval(() => {
     const typing = /INPUT|SELECT|TEXTAREA/.test((document.activeElement || {}).tagName || '');   // Eingaben nicht überschreiben
     if (!busy && panelMode !== 'form' && !typing && !document.hidden) load(true);
