@@ -42,7 +42,8 @@ connectors.KINDS.update({
                 "Die Admin-API hat keine Anmeldung und lauscht ab Werk nur auf localhost: nur im eigenen Netz und möglichst nur für den "
                 "HomeAtlas-Host freigeben."},
     "cloudflare": {"label": "Cloudflare DNS", "fields": [
-        ["token", "API-Token (Zone → DNS → Lesen)", "", "password"], ["zone", "Zone (z. B. example.de, leer = alle)"]],
+        ["token", "API-Token (Zone → DNS → Lesen)", "", "password"], ["zone", "Zone (z. B. example.de, leer = alle)"],
+        ["write", "Öffentliche DNS-Einträge anlegen und löschen erlauben (Token braucht dann „DNS → Bearbeiten“)", "", "check"]],
         "help": "Liest die öffentlichen DNS-Einträge. Das ist eine Abfrage ins Internet (api.cloudflare.com); wer das nicht möchte, "
                 "legt die Anbindung nicht an oder schaltet sie aus."},
 })
@@ -314,8 +315,8 @@ def _auto_service(route, proxy):
 CF = "https://api.cloudflare.com/client/v4"
 
 
-def cloudflare_parse(records, zone):
-    return [(r.get("name"), r.get("type"), r.get("content"), {"proxied": bool(r.get("proxied")), "zone": zone})
+def cloudflare_parse(records, zone, zone_id=None):
+    return [(r.get("name"), r.get("type"), r.get("content"), {"proxied": bool(r.get("proxied")), "zone": zone, "zone_id": zone_id, "record_id": r.get("id")})
             for r in records if r.get("type") in ("A", "AAAA", "CNAME") and r.get("name")]
 
 
@@ -333,7 +334,7 @@ def sync_cloudflare(integ, get=None):
     for z in zones[:10]:
         for page in range(1, 11):
             r = get(f"/zones/{z['id']}/dns_records?per_page=100&page={page}")
-            rows += cloudflare_parse(r.get("result") or [], z.get("name"))
+            rows += cloudflare_parse(r.get("result") or [], z.get("name"), z.get("id"))
             if page >= ((r.get("result_info") or {}).get("total_pages") or 1):
                 break
     return f"{_replace(integ, 'cloudflare', rows)} öffentliche Einträge in {len(zones[:10])} Zone(n)"
@@ -435,7 +436,9 @@ def overview():
     findings += [f"{s['name']}: {t}" for s in services for t in s["notes"]]
     pw = any(str((i.get("config") or {}).get("write") or "").lower() in ("1", "true", "on", "yes")
              for i in db.q("SELECT config FROM integrations WHERE kind='pihole' AND enabled=1"))
-    return {"services": services, "names": rest, "findings": findings, "pihole_write": pw, "proxy": proxy_address(),
+    cw = any(str((i.get("config") or {}).get("write") or "").lower() in ("1", "true", "on", "yes")
+             for i in db.q("SELECT config FROM integrations WHERE kind='cloudflare' AND enabled=1"))
+    return {"services": services, "names": rest, "findings": findings, "pihole_write": pw, "cloudflare_write": cw, "proxy": proxy_address(),
             "sources": {k: k in kinds for k in ("pihole", "opnsense", "caddy", "cloudflare")}}
 
 
@@ -522,6 +525,54 @@ def pihole_write(op, rtype, name, value, integration_id=None):
     return {"ok": True, "name": name, "rtype": rtype, "value": value}
 
 
+def cloudflare_write(op, rtype, name, value, proxied=False, call=None):
+    """Öffentlichen DNS-Eintrag bei Cloudflare anlegen oder löschen. Nur mit Schreib-Haken, jede Änderung im Protokoll."""
+    integ = next((i for i in db.q("SELECT * FROM integrations WHERE kind='cloudflare' AND enabled=1 ORDER BY id")), None)
+    if not integ:
+        raise HTTPException(400, "Keine Cloudflare-Anbindung eingerichtet")
+    c = integ.get("config") or {}
+    if str(c.get("write") or "").lower() not in ("1", "true", "on", "yes"):
+        raise HTTPException(403, "Änderungen sind in der Cloudflare-Anbindung nicht erlaubt (Haken „Öffentliche DNS-Einträge anlegen und löschen erlauben“)")
+    if vault.locked(c):
+        raise HTTPException(400, vault.LOCKED_MSG)
+    name, value, rtype = _norm(name), _norm(value), (rtype or "A").upper()
+    if not HOSTNAME.match(name) or "." not in name:
+        raise HTTPException(400, "Ungültiger Name")
+    if rtype not in ("A", "AAAA", "CNAME"):
+        raise HTTPException(400, "Nur A-, AAAA- und CNAME-Einträge")
+    hdr = {"Authorization": "Bearer " + (c.get("token") or "").strip()}
+    call = call or (lambda method, path, body=None: _call(method, CF + path, body, hdr, 20))
+    old = db.q("SELECT * FROM names WHERE integration_id=? AND name=? AND rtype!='ROUTE'", (integ["id"], name))
+    try:
+        if op == "add":
+            if rtype == "CNAME" and not HOSTNAME.match(value) or rtype != "CNAME" and not _is_ip(value):
+                raise HTTPException(400, "Das Ziel passt nicht zur Art des Eintrags")
+            if any(r["rtype"] == rtype and r["value"] == value for r in old):
+                raise HTTPException(400, f"{name} gibt es bei Cloudflare schon")
+            zones = {(r.get("meta") or {}).get("zone"): (r.get("meta") or {}).get("zone_id") for r in db.q("SELECT meta FROM names WHERE integration_id=?", (integ["id"],))}
+            zone = max((z for z in zones if z and zones[z] and (name == z or name.endswith("." + z))), key=len, default=None)
+            if not zone:
+                raise HTTPException(400, "Zu diesem Namen ist keine Zone bekannt – erst die Anbindung abgleichen")
+            with audit.track("Cloudflare " + zone, "Öffentlichen DNS-Eintrag anlegen", {"name": name, "typ": rtype, "ziel": value, "über_cloudflare": bool(proxied)}):
+                call("POST", f"/zones/{zones[zone]}/dns_records", {"type": rtype, "name": name, "content": value, "proxied": bool(proxied), "ttl": 1})
+        elif op == "del":
+            rec = next((r for r in old if r["rtype"] == rtype and (not value or r["value"] == value)), None)
+            m = (rec or {}).get("meta") or {}
+            if not rec or not m.get("record_id") or not m.get("zone_id"):
+                raise HTTPException(404, "Eintrag nicht gefunden – bitte neu einlesen")
+            with audit.track("Cloudflare " + str(m.get("zone") or ""), "Öffentlichen DNS-Eintrag löschen", {"name": name, "typ": rtype, "ziel": rec["value"]}):
+                call("DELETE", f"/zones/{m['zone_id']}/dns_records/{m['record_id']}")
+        else:
+            raise HTTPException(400, "Unbekannte Aktion")
+    except urllib.error.HTTPError as e:
+        raise HTTPException(502, "Cloudflare lehnt die Änderung ab (" + str(e.code) + "). Hat der Token das Recht „Zone → DNS → Bearbeiten“?") from None
+    try:
+        sync_cloudflare(integ, get=(lambda path: call("GET", path)) if call else None)
+    except Exception:  # noqa: BLE001 – die Änderung ist durch; der nächste Abgleich holt den Stand nach
+        pass
+    return {"ok": True, "name": name, "rtype": rtype, "value": value}
+
+
 def proxy_address():
     """Adresse, unter der der Reverse Proxy Anfragen annimmt – aus der Caddy-Anbindung."""
     r = db.one("SELECT meta FROM names WHERE rtype='ROUTE' AND meta LIKE '%proxy_ip%' LIMIT 1")
@@ -591,6 +642,11 @@ def publish(d):
 @router.post("/api/names/pihole")
 def names_pihole(d: dict = Body(...)):
     return pihole_write(d.get("op"), d.get("rtype"), d.get("name"), d.get("value"), d.get("integration_id"))
+
+
+@router.post("/api/names/cloudflare")
+def names_cloudflare(d: dict = Body(...)):
+    return cloudflare_write(d.get("op"), d.get("rtype"), d.get("name"), d.get("value"), str(d.get("proxied") or "") in ("1", "true", "on", "True"))
 
 
 @router.post("/api/services/publish")

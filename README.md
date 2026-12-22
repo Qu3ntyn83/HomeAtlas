@@ -277,6 +277,17 @@ Mit dem Haken „Lokale DNS-Einträge anlegen und löschen erlauben“ in der Pi
 
 An Caddy ändert HomeAtlas bewusst nichts: Die Admin-API schreibt nur in die laufende Konfiguration, beim nächsten Neuladen aus dem Caddyfile wäre die Änderung weg.
 
+### Steuern: Container, VMs und LXC
+
+Mit dem Haken „Starten, Stoppen und Neustarten erlauben“ in einer Docker- oder Proxmox-Anbindung bekommt das Gerätepanel die Knöpfe **Starten**, **Stoppen** und **Neu starten**. Mehr kann HomeAtlas nicht: kein Löschen, keine Konfiguration, kein hartes Ausschalten. „Stoppen“ ist bei Proxmox ein geordnetes Herunterfahren.
+
+- Docker: der lokale Socket reicht aus. Das `:ro` am Socket in der `docker-compose.yml` verhindert Schreibzugriffe über die Docker-API nicht; der Schutz ist der Haken in der Anbindung. Ein docker-socket-proxy muss `POST` und `CONTAINERS` erlauben.
+- Proxmox: der Token braucht zusätzlich das Recht `VM.PowerMgmt`.
+- HomeAtlas stoppt sich nicht selbst.
+- Jede Aktion steht im Protokoll, auch eine abgelehnte.
+
+Ebenso lässt sich Cloudflare schreibbar machen (Haken in der Anbindung, Token mit „DNS → Bearbeiten“): öffentliche A-, AAAA- und CNAME-Einträge anlegen und löschen, auf der Seite Dienste in der Tabellenansicht.
+
 ### MCP und Home Assistant
 
 - **MCP-Server** unter `/mcp`: Ein KI-Assistent kann Geräte, Dienste, Patchstand und Aufgaben direkt abfragen. Einrichtung und Grenzen: [docs/mcp.md](docs/mcp.md)

@@ -96,6 +96,9 @@ function showDevice(id, keep) {
     fact('Offene Ports', (d.ports || []).length ? d.ports.map(p => `<span class="pill">${p}</span>`).join(' ') : '') +
     fact('Quelle', esc({manual: 'manuell', scan: 'Scan', import: 'Import'}[d.source] || d.source)) + '</dl>' + (isNet(d) ? ispSection(d) : '');
   h += updSection(d);
+  const ci = d.integration_id && (S.integrations || []).find(x => x.id === d.integration_id);
+  if (!ro() && ci && ci.enabled && /^(1|true|on|yes)$/i.test(String((ci.config || {}).control || '')) && ((ci.kind === 'docker' && /^ctr\//.test(d.ext_id || '')) || (ci.kind === 'proxmox' && /^guest\//.test(d.ext_id || ''))))
+    h += `<h3>Steuern</h3><div class="acts" style="margin-top:0">${d.status === 'online' ? `<button class="btn" data-act="ctl" data-id="${d.id}" data-a="restart">Neu starten</button><button class="btn" data-act="ctl" data-id="${d.id}" data-a="stop">${ci.kind === 'proxmox' ? 'Herunterfahren' : 'Stoppen'}</button>` : `<button class="btn" data-act="ctl" data-id="${d.id}" data-a="start">Starten</button>`}</div>`;
   const rp = (d.meta || {}).report;
   if (rp) h += `<h3>Zustand <span class="muted" style="font-weight:400;text-transform:none;letter-spacing:0">laut Melder, ${ago(rp.received)}</span></h3>` +
     `<div class="rowl"><span>Updates</span><b style="margin-left:auto" class="lv ${rp.security ? 'bad' : rp.updates ? 'warn' : 'ok'}">${rp.updates == null ? 'unbekannt' : rp.updates ? rp.updates + (rp.security ? ` (${rp.security} Sicherheit)` : '') : 'aktuell'}</b></div>` +

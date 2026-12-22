@@ -155,6 +155,11 @@ def t_publish(a):
     return services.publish({**a, "dns": "1" if a.get("set_dns") else ""})
 
 
+def t_control(a):
+    from . import control
+    return control.act(int(a.get("id") or 0), a.get("action"))
+
+
 def _schema(props=None, required=()):
     return {"type": "object", "properties": props or {}, "required": list(required), "additionalProperties": False}
 
@@ -191,6 +196,10 @@ TOOLS.update({
     "homeatlas_remove_dns_record": (t_remove_dns, "Lokalen DNS-Eintrag in Pi-hole löschen. Ändert ein fremdes System; nur auf ausdrücklichen Wunsch des Nutzers.",
                                     _schema({"name": {"type": "string"}, "value": {"type": "string"}, "type": {"type": "string", "enum": ["A", "CNAME"]}}, ["name"]),
                                     {**WR, "destructiveHint": True, "openWorldHint": True}, "write"),
+    "homeatlas_control": (t_control, "Einen Container, eine VM oder einen LXC starten, stoppen (geordnet herunterfahren) oder neu starten. Unterbricht "
+                                     "laufende Dienste; nur auf ausdrücklichen Wunsch des Nutzers. Geht nur, wenn die Anbindung das Steuern erlaubt.",
+                          _schema({"id": {"type": "integer"}, "action": {"type": "string", "enum": ["start", "stop", "restart"]}}, ["id", "action"]),
+                          {**WR, "destructiveHint": True, "openWorldHint": True}, "write"),
     "homeatlas_publish_service": (t_publish, "Dienst veröffentlichen: legt den Dienst in HomeAtlas an, setzt mit set_dns den internen DNS-Eintrag in Pi-hole "
                                              "und liefert den Caddy-Block zum Einfügen. An Caddy ändert HomeAtlas nichts.",
                                   _schema({"host": {"type": "string"}, "device_id": {"type": "integer"}, "port": {"type": "integer"},

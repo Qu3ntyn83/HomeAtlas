@@ -1,5 +1,7 @@
 // ------------------------------------------------------------ Aktionen
 const ACT = {
+  ctl: d => { const x = dev(+d.id), w = {start: 'starten', stop: 'stoppen', restart: 'neu starten'}[d.a]; if (!x || !confirm(`${x.name} jetzt ${w}?${d.a === 'start' ? '' : ' Dienste darauf sind kurz oder bis zum nächsten Start nicht erreichbar.'}`)) return;
+    run(async () => { const r = await api('POST', '/api/control/' + x.id, {action: d.a}); toast(`${x.name}: ${r.result}`); setTimeout(() => load(true).then(() => { if (sel === x.id) showDevice(x.id); }), 6000); }); },
   bkRefresh: () => renderBackups(true),
   bkAssign: d => openForm(`${esc(d.l)} zuordnen`, [['device_id', 'Gerät', 'select', [['', '– automatisch –'], ...S.devices.filter(x => x.type !== 'group' && !PASSIVE.has(x.type)).sort((a, b) => a.name.localeCompare(b.name, 'de')).map(x => [x.id, x.name])]]], {device_id: d.d}, async v => { await api('POST', `/api/backupstate/${d.id}/assign`, v); renderBackups(true); }),
   srcRun: d => run(async () => { toast('Frage ab …'); const r = await api('POST', `/api/sources/${d.k}/run`, {}); await load(true); loadSources(); toast(r.result); }),
@@ -18,6 +20,9 @@ const ACT = {
   svcMode: d => { svcMode = d.m; try { localStorage.setItem('homeatlas.svcmode', svcMode); } catch (e) { /* gilt bis zum Neuladen */ } renderServices(true); },
   svcNew: () => svcForm({}),
   svcPublish: () => publishForm(),
+  nameNewCf: () => openForm('Öffentlicher DNS-Eintrag bei Cloudflare', [['name', 'Name', 'text', 'wiki.example.de'], ['rtype', 'Art', 'select', [['A', 'A: Name zeigt auf eine IPv4-Adresse'], ['AAAA', 'AAAA: Name zeigt auf eine IPv6-Adresse'], ['CNAME', 'CNAME: Name zeigt auf einen anderen Namen']]], ['value', 'Ziel', 'text', 'tunnel.example.net'], ['proxied', 'Über Cloudflare leiten (Proxy)', 'check']],
+    {rtype: 'CNAME'}, async d => { if (!confirm(`„${d.name}“ wird öffentlich im Internet eingetragen. Fortfahren?`)) throw new Error('Abgebrochen'); await api('POST', '/api/names/cloudflare', {op: 'add', ...d}); renderServices(true); }),
+  nameDelCf: d => { if (confirm(`Öffentlichen DNS-Eintrag „${d.n}“ bei Cloudflare löschen? Der Name ist danach von außen nicht mehr erreichbar.`)) run(async () => { await api('POST', '/api/names/cloudflare', {op: 'del', name: d.n, rtype: d.t, value: d.v}); renderServices(true); }, 'Bei Cloudflare gelöscht'); },
   nameNew: () => openForm('DNS-Eintrag in Pi-hole', [['name', 'Name', 'text', 'wiki.home.lan'], ['rtype', 'Art', 'select', [['A', 'A: Name zeigt auf eine IP-Adresse'], ['CNAME', 'CNAME: Name zeigt auf einen anderen Namen']]], ['value', 'Ziel (IP-Adresse oder Name)', 'text', (SVC && SVC.proxy) || '192.168.178.40']],
     {rtype: 'A', value: (SVC && SVC.proxy) || ''}, async d => { await api('POST', '/api/names/pihole', {op: 'add', ...d}); renderServices(true); }),
   nameDel: d => { if (confirm(`DNS-Eintrag „${d.n}“ in Pi-hole löschen?`)) run(async () => { await api('POST', '/api/names/pihole', {op: 'del', name: d.n, rtype: d.t, value: d.v}); renderServices(true); }, 'In Pi-hole gelöscht'); },
