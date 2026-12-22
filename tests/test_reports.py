@@ -1,0 +1,86 @@
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from fastapi import HTTPException
+
+from app import db, monitor, reports
+
+REP = {"host": "pve01", "ips": ["192.168.178.20"], "os": "Debian 12", "kernel": "6.8", "agent": "linux-1.0", "interval_h": 24,
+       "updates": {"manager": "apt", "total": 3, "security": 1, "reboot": True,
+                   "packages": [{"name": "openssl", "from": "3.0.1", "to": "3.0.2", "security": True}]},
+       "disks": [{"mount": "/", "used_pct": 95, "size_gb": 100}, {"mount": "/data", "used_pct": 40, "size_gb": 900}],
+       "failed_units": ["nginx.service"], "load": {"pct": 12}, "mem_pct": 40, "uptime_h": 100}
+
+
+class ReportTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        for key, value in (("DATA", Path(self.tmp.name)), ("DB", Path(self.tmp.name) / "test.db")):
+            p = patch.object(db, key, value)
+            p.start()
+            self.addCleanup(p.stop)
+        db.init()
+        monitor.init()
+        self.dev = db.insert("devices", {"name": "Proxmox", "ip": "192.168.178.20", "type": "server"})
+        self.sent = []
+        p = patch.object(monitor, "queue", lambda text, area="other", event="down": self.sent.append((event, text)))
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_store_and_problems(self):
+        now = db.now()
+        r = reports.store(reports.normalize({**REP, "now": now - 500}, now))
+        self.assertTrue(r["matched"])
+        meta = db.one("SELECT meta, os FROM devices WHERE id=?", (self.dev,))
+        self.assertEqual(meta["os"], "Debian 12")
+        keys = [k for k, _, _ in reports.problems(meta["meta"]["report"], now)]
+        self.assertEqual(keys, ["security", "reboot", "disk:/", "units", "skew"])
+        self.assertEqual(len(self.sent), 4)                        # Sicherheit, Neustart, Platte, Dienste – die Uhr nur als Hinweis
+        reports.store(reports.normalize(REP, now))                 # derselbe Stand: keine zweite Meldung
+        self.assertEqual(len(self.sent), 4)
+        self.assertNotIn("packages", meta["meta"]["report"])       # die Paketliste bleibt aus dem Gerätestand heraus
+        self.assertEqual(db.one("SELECT count(*) c FROM reports")["c"], 1)
+
+    def test_stale_and_recovery(self):
+        now = db.now()
+        reports.store(reports.normalize({"host": "pve01", "ips": ["192.168.178.20"], "updates": {"total": 0}}, now))
+        self.assertEqual(self.sent, [])
+        with patch.object(db, "now", lambda: now + 50 * 3600):
+            reports.tick()
+            reports.tick()
+        self.assertEqual([e for e, _ in self.sent], ["down"])
+        self.assertIn("meldet sich nicht mehr", self.sent[0][1])
+        reports.store(reports.normalize({"host": "pve01", "ips": ["192.168.178.20"], "updates": {"total": 0}}, db.now()))
+        self.assertEqual([e for e, _ in self.sent], ["down", "up"])
+
+    def test_unmatched_then_assign(self):
+        r = reports.store(reports.normalize({"host": "fremd", "ips": ["10.9.9.9"]}, db.now()))
+        self.assertFalse(r["matched"])
+        rid = db.one("SELECT id FROM reports WHERE device_id IS NULL")["id"]
+        other = db.insert("devices", {"name": "NAS", "type": "nas"})
+        self.assertTrue(reports.assign(rid, {"device_id": other})["matched"])
+        self.assertEqual(db.one("SELECT hostname FROM devices WHERE id=?", (other,))["hostname"], "fremd")
+        self.assertTrue(reports.store(reports.normalize({"host": "fremd"}, db.now()))["matched"])   # danach über den Hostnamen
+        self.assertEqual(db.one("SELECT count(*) c FROM reports")["c"], 1)
+
+    def test_normalize_limits(self):
+        with self.assertRaises(HTTPException):
+            reports.normalize({"ips": []}, 0)
+        n = reports.normalize({"host": "x" * 500, "disks": [{"mount": "/", "used_pct": 500}], "extra": {"a": 1},
+                               "updates": {"packages": [{"name": "p"}] * 999}}, 0)
+        self.assertEqual(len(n["host"]), 80)
+        self.assertEqual(n["disks"][0]["used_pct"], 100)
+        self.assertEqual(len(n["updates"]["packages"]), reports.MAX_PKGS)
+        self.assertNotIn("extra", n)
+
+    def test_delete_device_drops_report(self):
+        reports.store(reports.normalize(REP, db.now()))
+        db.delete_device(self.dev)
+        self.assertEqual(db.one("SELECT count(*) c FROM reports")["c"], 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

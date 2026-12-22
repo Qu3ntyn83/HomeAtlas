@@ -1,0 +1,228 @@
+"""Zustand der Hosts: Patchstand, Plattenplatz, Dienste – gemeldet von kleinen Skripten auf den Hosts.
+
+Die Melder (static/report/) schicken ihren Stand per POST /api/report mit einem API-Schlüssel (Recht „Melden“).
+HomeAtlas greift dafür nie selbst auf die Hosts zu. Gespeichert wird je Gerät eine Kurzfassung in meta.report
+(für Karte, Dashboard und Benachrichtigung) und der volle letzte Bericht in der Tabelle reports.
+
+Probleme: offene Sicherheitsupdates, ausstehender Neustart, volle Platte, fehlgeschlagene Dienste,
+falsche Uhrzeit und ausbleibende Meldungen. Für jedes neu aufgetretene Problem geht einmal eine Nachricht raus.
+"""
+import json
+
+from fastapi import APIRouter, Body, HTTPException
+
+from . import db
+
+router = APIRouter()
+DISK_WARN, DISK_BAD = 85, 92
+SKEW_MAX = 120
+MAX_PKGS = 200
+
+
+def _int(v, lo=0, hi=10 ** 9):
+    try:
+        return max(lo, min(hi, int(float(v))))
+    except (TypeError, ValueError):
+        return None
+
+
+def _s(v, n=120):
+    return str(v or "").strip()[:n]
+
+
+def normalize(d, now):
+    """Eingehenden Bericht prüfen und auf feste Felder kürzen – ein Melder soll nichts Beliebiges ablegen können."""
+    if not isinstance(d, dict):
+        raise HTTPException(400, "Bericht muss ein JSON-Objekt sein")
+    host = _s(d.get("host"), 80)
+    if not host:
+        raise HTTPException(400, "host fehlt")
+    up = d.get("updates") if isinstance(d.get("updates"), dict) else {}
+    pkgs = [{"name": _s(p.get("name")), "from": _s(p.get("from"), 60), "to": _s(p.get("to"), 60), "security": bool(p.get("security"))}
+            for p in (up.get("packages") or [])[:MAX_PKGS] if isinstance(p, dict) and p.get("name")]
+    disks = [{"mount": _s(x.get("mount"), 80), "used_pct": _int(x.get("used_pct"), 0, 100), "size_gb": _int(x.get("size_gb"))}
+             for x in (d.get("disks") or [])[:40] if isinstance(x, dict) and x.get("mount") and _int(x.get("used_pct"), 0, 100) is not None]
+    sent = d.get("now")
+    try:
+        skew = round(now - float(sent)) if sent else None
+    except (TypeError, ValueError):
+        skew = None
+    return {"host": host, "ips": [_s(i, 45) for i in (d.get("ips") or [])[:20] if i], "os": _s(d.get("os")), "kernel": _s(d.get("kernel"), 80),
+            "agent": _s(d.get("agent"), 40), "interval_h": _int(d.get("interval_h"), 1, 24 * 14) or 24,
+            "updates": {"total": _int(up.get("total")) if up.get("total") is not None else (len(pkgs) if pkgs else None),
+                        "security": _int(up.get("security")) if up.get("security") is not None else None,
+                        "reboot": bool(up.get("reboot")), "manager": _s(up.get("manager"), 30), "error": _s(up.get("error"), 200),
+                        "packages": pkgs},
+            "disks": disks, "failed_units": [_s(u, 100) for u in (d.get("failed_units") or [])[:40] if u],
+            "load": _int((d.get("load") or {}).get("pct"), 0, 10000) if isinstance(d.get("load"), dict) else None,
+            "mem_pct": _int(d.get("mem_pct"), 0, 100), "uptime_h": _int(d.get("uptime_h")), "skew": skew}
+
+
+def find_device(rep, device_id=None):
+    if device_id:
+        return db.one("SELECT * FROM devices WHERE id=?", (device_id,))
+    for ip in rep["ips"]:
+        d = db.one("SELECT * FROM devices WHERE ip=? ORDER BY parent_id IS NOT NULL, id LIMIT 1", (ip,))
+        if d:
+            return d
+    h = rep["host"].lower()
+    return db.one("SELECT * FROM devices WHERE lower(hostname)=? OR lower(name)=? OR lower(hostname)=? ORDER BY id LIMIT 1",
+                  (h, h, h.split(".")[0]))
+
+
+def summary(rep, received):
+    u = rep["updates"]
+    return {"received": received, "os": rep["os"], "kernel": rep["kernel"], "agent": rep["agent"], "interval_h": rep["interval_h"],
+            "updates": u["total"], "security": u["security"], "reboot": u["reboot"], "manager": u["manager"], "update_error": u["error"],
+            "disks": rep["disks"], "failed_units": rep["failed_units"], "load": rep["load"], "mem_pct": rep["mem_pct"],
+            "uptime_h": rep["uptime_h"], "skew": rep["skew"]}
+
+
+def problems(r, now):
+    """[(schlüssel, stufe, text)] aus einer Kurzfassung. stufe: 'bad' oder 'warn'."""
+    if not r:
+        return []
+    out = []
+    late = now - (r.get("received") or 0) > (2 * (r.get("interval_h") or 24) + 1) * 3600
+    if late:
+        return [("stale", "bad", "meldet sich nicht mehr")]
+    if r.get("security"):
+        out.append(("security", "bad", f"{r['security']} Sicherheitsupdate{'s' if r['security'] != 1 else ''} offen"))
+    elif r.get("updates"):
+        out.append(("updates", "warn", f"{r['updates']} Update{'s' if r['updates'] != 1 else ''} offen"))
+    if r.get("update_error"):
+        out.append(("update_error", "warn", "Updates nicht prüfbar: " + r["update_error"]))
+    if r.get("reboot"):
+        out.append(("reboot", "warn", "Neustart steht aus"))
+    for d in r.get("disks") or []:
+        if d["used_pct"] >= DISK_WARN:
+            out.append(("disk:" + d["mount"], "bad" if d["used_pct"] >= DISK_BAD else "warn", f"{d['mount']} zu {d['used_pct']} % voll"))
+    if r.get("failed_units"):
+        n = len(r["failed_units"])
+        out.append(("units", "bad", f"{n} Dienst{'e' if n != 1 else ''} fehlgeschlagen: " + ", ".join(r["failed_units"][:3]) + (" …" if n > 3 else "")))
+    if r.get("skew") is not None and abs(r["skew"]) > SKEW_MAX:
+        out.append(("skew", "warn", f"Uhr weicht um {abs(r['skew'])} s ab"))
+    return out
+
+
+def _tell(dev, meta, now):
+    """Neu aufgetretene Probleme einmal melden; verschwundene wieder freigeben."""
+    from . import monitor
+    r = meta.get("report") or {}
+    cur = {k: t for k, lvl, t in problems(r, now) if lvl == "bad" or k in ("reboot",)}
+    told = set(meta.get("report_told") or [])
+    for k in cur.keys() - told:
+        monitor.queue(f"🩺 {dev['name']}: {cur[k]}", monitor.area_of(dev), "down")
+    if told - cur.keys() and "stale" in told and "stale" not in cur:
+        monitor.queue(f"✅ {dev['name']}: meldet sich wieder", monitor.area_of(dev), "up")
+    meta["report_told"] = sorted(cur)
+    return meta
+
+
+def store(rep, device_id=None):
+    now = db.now()
+    dev = find_device(rep, device_id)
+    key = ("device_id=?", (dev["id"],)) if dev else ("device_id IS NULL AND host=?", (rep["host"],))
+    db.x(f"DELETE FROM reports WHERE {key[0]}", key[1])
+    if dev:                                                  # ein früher nicht zugeordneter Bericht dieses Hosts ist damit erledigt
+        db.x("DELETE FROM reports WHERE device_id IS NULL AND host=?", (rep["host"],))
+    db.x("INSERT INTO reports(device_id,host,ips,received,data) VALUES(?,?,?,?,?)",
+         (dev["id"] if dev else None, rep["host"], json.dumps(rep["ips"]), now, json.dumps(rep, ensure_ascii=False)))
+    if not dev:
+        return {"ok": True, "matched": False,
+                "hint": "Kein Gerät mit dieser Adresse oder diesem Namen. In HomeAtlas unter Patchstand zuordnen oder das Gerät anlegen."}
+    meta = dict(dev.get("meta") or {})
+    meta["report"] = summary(rep, now)
+    patch = {"meta": _tell(dev, meta, now)}
+    if rep["os"] and not dev.get("os"):
+        patch["os"] = rep["os"]
+    db.update("devices", dev["id"], patch)
+    return {"ok": True, "matched": True, "device": dev["name"], "problems": [t for _, _, t in problems(meta["report"], now)]}
+
+
+def tick():
+    """Ausbleibende Meldungen bemerken (läuft im Minutentakt des Planers)."""
+    now = db.now()
+    for dev in db.q("SELECT * FROM devices WHERE meta LIKE '%\"report\"%'"):
+        meta = dict(dev.get("meta") or {})
+        if not meta.get("report"):
+            continue
+        before = list(meta.get("report_told") or [])
+        meta = _tell(dev, meta, now)
+        if meta["report_told"] != before:
+            db.update("devices", dev["id"], {"meta": meta})
+
+
+@router.post("/api/report")
+def post_report(data: dict = Body(...)):
+    dev_id = _int(data.get("device_id"), 1) if data.get("device_id") else None
+    return store(normalize(data, db.now()), dev_id)
+
+
+EXPECT = {"hypervisor", "server", "vm", "lxc", "workstation", "client", "nas"}       # hier lohnt ein Melder
+
+
+@router.get("/api/patchstate")
+def patchstate():
+    """Eine Zeile je Gerät mit bekanntem Stand, dazu Geräte ohne Stand und Melder ohne Gerät."""
+    from . import types, updates
+    now = db.now()
+    rows, unknown = [], []
+    for d in db.q("SELECT id, name, type, os, ip, status, parent_id, meta FROM devices ORDER BY name COLLATE NOCASE"):
+        meta = d.get("meta") or {}
+        rep, fw = meta.get("report"), updates.pending(d)
+        if not rep and not (meta.get("updates") or []):
+            if types.base(d["type"]) in EXPECT:
+                unknown.append({"id": d["id"], "name": d["name"], "type": d["type"], "ip": d["ip"]})
+            continue
+        probs = [{"key": k, "level": lvl, "text": t} for k, lvl, t in problems(rep, now)]
+        probs += [{"key": "fw:" + u["key"], "level": "warn",
+                   "text": f"{u.get('title') or 'Update'}: " + (f"{u.get('installed') or '?'} → {u['latest']}" if u.get("latest") else f"{u.get('count') or ''} Pakete".strip())}
+                  for u in fw]
+        rows.append({"id": d["id"], "name": d["name"], "type": d["type"], "os": (rep or {}).get("os") or d.get("os"),
+                     "source": "melder" if rep else "anbindung", "report": rep, "firmware": len(fw), "problems": probs,
+                     "level": "bad" if any(p["level"] == "bad" for p in probs) else "warn" if probs else "ok"})
+    rows.sort(key=lambda r: ({"bad": 0, "warn": 1, "ok": 2}[r["level"]], r["name"].lower()))
+    orphans = [{"id": r["id"], "host": r["host"], "ips": json.loads(r["ips"] or "[]"), "received": r["received"]}
+               for r in db.q("SELECT id, host, ips, received FROM reports WHERE device_id IS NULL ORDER BY host")]
+    return {"rows": rows, "unknown": unknown, "orphans": orphans, "now": now,
+            "counts": {k: sum(1 for r in rows if r["level"] == k) for k in ("bad", "warn", "ok")}}
+
+
+@router.get("/api/reports")
+def get_reports():
+    """Volle Berichte (mit Paketliste) und Melder ohne Gerät."""
+    rows = db.q("SELECT id, device_id, host, ips, received, data FROM reports ORDER BY host COLLATE NOCASE")
+    for r in rows:
+        for k in ("ips", "data"):
+            try:
+                r[k] = json.loads(r[k] or "null")
+            except ValueError:
+                r[k] = None
+    return {"reports": rows, "now": db.now()}
+
+
+@router.post("/api/reports/{rid}/assign")
+def assign(rid: int, d: dict = Body(...)):
+    """Einen Melder ohne Gerät einem Gerät zuordnen: dessen Hostname wird gesetzt, der Bericht übernommen."""
+    r = db.one("SELECT * FROM reports WHERE id=?", (rid,))
+    dev = db.one("SELECT * FROM devices WHERE id=?", (_int(d.get("device_id"), 1) or 0,))
+    if not r or not dev:
+        raise HTTPException(404, "Bericht oder Gerät nicht gefunden")
+    if not dev.get("hostname"):
+        db.update("devices", dev["id"], {"hostname": r["host"]})
+    return store(json.loads(r["data"]), dev["id"])
+
+
+@router.delete("/api/reports/{rid}")
+def drop(rid: int):
+    r = db.one("SELECT device_id FROM reports WHERE id=?", (rid,))
+    if r and r["device_id"]:
+        dev = db.one("SELECT * FROM devices WHERE id=?", (r["device_id"],))
+        if dev:
+            meta = dict(dev.get("meta") or {})
+            meta.pop("report", None)
+            meta.pop("report_told", None)
+            db.update("devices", dev["id"], {"meta": meta})
+    db.x("DELETE FROM reports WHERE id=?", (rid,))
+    return {"ok": True}

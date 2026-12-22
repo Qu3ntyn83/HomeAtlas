@@ -204,3 +204,11 @@ Daten aus der OPNsense (beim Abgleich der Anbindung), abgeglichen mit der Dokume
 - Quellen, alle nur lesend: Pi-hole v6 (lokale DNS-Einträge, CNAMEs), OPNsense-Overrides, Caddy-Routen, Cloudflare-DNS
 - Dienste entstehen aus Caddy-Routen; der Upstream wird dem Gerät zugeordnet, bei Docker dem Container mit dem veröffentlichten Port
 - Prüfung der Kette vom Namen bis zum Dienst, Liste „Auffällig“, Meldung vor Ablauf eines Zertifikats
+
+## Patchstand
+
+- Seite **Patchstand**: je Rechner offene Updates, Sicherheitsupdates, Neustart, Platte, fehlgeschlagene Dienste, Alter der Meldung; dazu Firmware aus den Anbindungen
+- Melder-Skripte für Linux (sh) und Windows (PowerShell 5.1), Abruf direkt von HomeAtlas, Einrichtung mit einem Befehl
+- API-Schlüssel mit dem Recht „Melden“: darf nur Berichte abliefern
+- ausbleibende Meldung ist selbst ein Problem; Benachrichtigung je neuem Problem
+- Listen „Ohne Stand“ und „Melder ohne Gerät“ mit Zuordnung

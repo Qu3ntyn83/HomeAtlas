@@ -533,3 +533,5 @@ select[multiple] option[hidden]{display:none}
 .pill.nm{font-family:var(--sans);margin-left:3px}.pill.nm.in{color:var(--ok)}.pill.nm.ex{color:#ffa657}.pill.nm.px{color:var(--link)}
 .cert.ok{color:var(--ok)}.cert.warn{color:var(--warn)}.cert.bad{color:var(--bad);font-weight:600}
 .svcnote{font-size:12.5px;color:var(--warn);max-width:260px;min-width:150px}.svcfind{margin-bottom:12px}.svcfind .rowl{align-items:baseline}.svct td{vertical-align:top}
+.lv.ok{color:var(--ok)}.lv.warn{color:var(--warn)}.lv.bad{color:var(--bad)}.svcnote.bad{color:var(--bad)}
+ol.steps{margin:0;padding-left:20px;display:grid;gap:10px}pre.cmd{background:var(--bg);border:1px solid var(--border);border-radius:6px;padding:9px 11px;margin:6px 0 0;font:12px var(--mono);overflow-x:auto;white-space:pre;user-select:all}
