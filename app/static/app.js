@@ -565,16 +565,37 @@ function rounded(p, r) {
   return d + ` L${e[0].toFixed(1)},${e[1].toFixed(1)}`;
 }
 const wcol = l => { const w = wlan(l.wlan_id); return w && w.vlan_id ? vcol(w.vlan_id) : l.vlan_id ? vcol(l.vlan_id) : PAL.LINK; };
+// Verbindungen bündeln: mehrere Verbindungen gleicher Art zwischen denselben zwei Karten werden eine Linie mit Zähler,
+// sobald mindestens ein Ende in einer Karte steckt (Gerät in einem Bereich, Gast auf einem Host, Gerät in einem Raum).
+let bundleOn = (() => { try { return localStorage.getItem('homeatlas.bundle') !== '0'; } catch (e) { return true; } })(), linksOwn = 0;
+const ownSel = () => bundleOn && sel && !cards.has(sel) && dev(sel) ? sel : 0;
+const bundleKind = l => l.kind === 'wlan' ? ['WLAN', (wlan(l.wlan_id) || {}).ssid].filter(Boolean).join(' · ') : l.kind === 'cable' || !LK[l.kind] ? 'Kabel' : LK[l.kind].short || LK[l.kind].label;
 function linksSvg() {
-  const segs = [], ends = new Map();
+  const segs = [], ends = new Map(), groups = new Map(), first = new Map();
   const push = (c, side, e) => { const k = c.id + side; if (!ends.has(k)) ends.set(k, {c, side, list: []}); ends.get(k).list.push(e); };
+  linksOwn = ownSel();
+  const pairs = [];
   for (const l of S.links) {
     const A = cards.get(topOf(l.a_id)), B = cards.get(topOf(l.b_id));
     if (!A || !B || A === B) continue;
+    let key = null;
+    if (bundleOn && (A.id !== l.a_id || B.id !== l.b_id) && l.a_id !== linksOwn && l.b_id !== linksOwn) {
+      const arrow = lkOf(l).style === 'arrow', pair = arrow || A.id < B.id ? A.id + '>' + B.id : B.id + '>' + A.id;
+      key = [pair, l.kind, l.kind === 'wlan' ? l.wlan_id : l.vlan_id, l.trunk ? 1 : 0].join('|');
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(l.id);
+    }
+    pairs.push({l, A, B, key});
+  }
+  // zwei Linien sind noch kein Bündel: erst ab drei wird zusammengefasst
+  for (const {l, A, B, key} of pairs) {
+    const ids = key && groups.get(key).length >= 3 ? groups.get(key) : null;
+    if (ids && ids[0] !== l.id) continue;
+    if (ids) first.set(l, ids);
     let sa, sb;
     if (A.y + A.h <= B.y - 16) { sa = 'b'; sb = 't'; } else if (B.y + B.h <= A.y - 16) { sa = 't'; sb = 'b'; }
     else if (A.x + A.w <= B.x) { sa = 'r'; sb = 'l'; } else { sa = 'l'; sb = 'r'; }
-    const seg = {l, A, B, sa, sb};
+    const seg = {l, A, B, sa, sb, ids: first.get(l)};
     segs.push(seg); push(A, sa, {seg, o: B, k: 'pa'}); push(B, sb, {seg, o: A, k: 'pb'});
   }
   for (const {c, side, list} of ends.values()) {
@@ -590,11 +611,12 @@ function linksSvg() {
     });
   }
   let out = '';
-  for (const {l, A, B, sa, pa, pb, pai, pbi} of segs) {
+  for (const {l, A, B, sa, pa, pb, pai, pbi, ids} of segs) {
+    const n = ids ? ids.length : 1, bw = n > 20 ? 4.5 : n > 5 ? 3 : n > 1 ? 1.5 : 0;
     let pts;
     if (sa === 'b' || sa === 't') { const my = (pa[1] + pb[1]) / 2 + pai * 9; pts = [pa, [pa[0], my], [pb[0], my], pb]; }
     else { const mx = (pa[0] + pb[0]) / 2 + pai * 9; pts = [pa, [mx, pa[1]], [mx, pb[1]], pb]; }
-    const d = rounded(pts, 12), w = SPEED_W[l.speed] || 2.4, col = l.vlan_id ? vcol(l.vlan_id) : PAL.LINK;
+    const d = rounded(pts, 12), w = (SPEED_W[l.speed] || 2.4) + bw, col = l.vlan_id ? vcol(l.vlan_id) : PAL.LINK;
     const off = vfilter && !l.trunk && l.vlan_id !== vfilter ? ' off' : '';
     let p;
     const k = lkOf(l), kc = lkCol(l, col);
@@ -602,10 +624,10 @@ function linksSvg() {
     if (k.style === 'wan') p = ['lte', '5g', 'sat', 'wisp'].includes(wi.access)
       ? `<path class="core" d="${d}" fill="none" stroke="${kc}" stroke-width="4" stroke-dasharray="0.1 9" stroke-linecap="round" stroke-linejoin="round"/>`
       : `<path d="${d}" fill="none" stroke="${kc}" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/><path class="core" d="${d}" fill="none" stroke="${PAL.BG}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>`;
-    else if (k.style === 'arrow') p = `<path class="core" d="${d}" fill="none" stroke="${kc}" stroke-width="1.8" stroke-dasharray="7 5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arr-${l.kind === 'api' ? 'api' : esc(l.kind)})"/>`;
-    else if (k.style === 'radio') p = `<path class="core" d="${d}" fill="none" stroke="${kc}" stroke-width="${l.kind === 'wlan' ? 3.2 : 2.8}" stroke-dasharray="0.1 ${l.kind === 'wlan' ? 8 : 6}" stroke-linecap="round" stroke-linejoin="round"/>`;
-    else if (k.style === 'bus') p = `<path class="core" d="${d}" fill="none" stroke="${kc}" stroke-width="2.2" stroke-dasharray="11 3 2 3" stroke-linejoin="round"/>`;
-    else if (k.style === 'logical') p = `<path class="core" d="${d}" fill="none" stroke="${kc}" stroke-width="1.6" stroke-dasharray="${l.kind === 'logical' ? '2 6' : '9 4 2 4'}" stroke-linecap="round"/>`;
+    else if (k.style === 'arrow') p = `<path class="core" d="${d}" fill="none" stroke="${kc}" stroke-width="${1.8 + bw / 2}" stroke-dasharray="7 5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arr-${l.kind === 'api' ? 'api' : esc(l.kind)})"/>`;
+    else if (k.style === 'radio') p = `<path class="core" d="${d}" fill="none" stroke="${kc}" stroke-width="${(l.kind === 'wlan' ? 3.2 : 2.8) + bw}" stroke-dasharray="0.1 ${(l.kind === 'wlan' ? 8 : 6) + bw}" stroke-linecap="round" stroke-linejoin="round"/>`;
+    else if (k.style === 'bus') p = `<path class="core" d="${d}" fill="none" stroke="${kc}" stroke-width="${2.2 + bw / 2}" stroke-dasharray="11 3 2 3" stroke-linejoin="round"/>`;
+    else if (k.style === 'logical') p = `<path class="core" d="${d}" fill="none" stroke="${kc}" stroke-width="${1.6 + bw / 2}" stroke-dasharray="${l.kind === 'logical' ? '2 6' : '9 4 2 4'}" stroke-linecap="round"/>`;
     else if (l.trunk) p = `<path d="${d}" fill="none" stroke="${PAL.TRUNK}" stroke-width="${w + 3.4}" stroke-linecap="round" stroke-linejoin="round"/>` +
       `<path class="core" d="${d}" fill="none" stroke="${PAL.BG}" stroke-width="${Math.max(w - 1, 1)}" stroke-linecap="round" stroke-linejoin="round"/>`;
     else p = `<path class="core" d="${d}" fill="none" stroke="${col}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"/>`;
@@ -622,7 +644,10 @@ function linksSvg() {
     const btag = l.kind === 'wlan' ? ['WLAN', (wlan(l.wlan_id) || {}).ssid, l.note].filter(Boolean).join(' · ') : l.kind === 'logical' ? (l.note || '')
       : l.kind === 'cable' || !LK[l.kind] ? [l.speed, l.b_port].filter(Boolean).join(' · ')
       : l.kind === 'wan' ? [wi.access && ACCESS[wi.access] ? ACCESS[wi.access][1] : 'WAN', bwTxt(wi), l.note].filter(Boolean).join(' · ') : [k.short, l.note, l.b_port].filter(Boolean).join(' · ');
-    out += `<g class="link${off}" data-link="${l.id}" data-a="${A.id}" data-b="${B.id}">${p}<path class="hit" d="${d}"/>` +
+    const own = linksOwn && (l.a_id === linksOwn || l.b_id === linksOwn) ? ' own' : '';
+    out += n > 1 ? `<g class="link bundle${off}" data-bundle="${ids.join(',')}" data-a="${A.id}" data-b="${B.id}"><title>${n} Verbindungen – anklicken für die Liste</title>${p}<path class="hit" d="${d}"/>` +
+      tagAt(pb, sb, `${n}× ${bundleKind(l)}`, lcol, pbi) + '</g>'
+      : `<g class="link${off}${own}" data-link="${l.id}" data-a="${A.id}" data-b="${B.id}">${p}<path class="hit" d="${d}"/>` +
       tagAt(pb, sb, btag, lcol, pbi) + tagAt(pa, sa, l.a_port || '', lcol, pai) + '</g>';
   }
   return out;
@@ -775,7 +800,7 @@ function renderTopo() {
     [...new Set([...S.links.map(l => l.kind), ...S.devices.map(d => (d.meta || {}).proto)])].filter(k => LK[k] && (LK[k].home || k === 'wan')).map(k => `<i class="lk ${LK[k].style}" style="--c:${LK[k].col}"></i><span>${esc(LK[k].short)}</span>`).join('') + '</div>' +
     `<div id="tsearch">${searchBox('topoq', '', 'Gerät suchen …')}<div id="tres" hidden></div></div>` +
     `<div id="tools"><span class="seg"><button class="btn${viewMode === 'normal' ? ' on' : ''}" data-act="viewMode" data-m="normal">Normal</button><button class="btn${viewMode === 'rooms' ? ' on' : ''}" data-act="viewMode" data-m="rooms">Räume</button></span>` +
-    (viewMode === 'rooms' ? '<button class="btn" data-act="floors">Etagen</button>' : '') + `<button class="btn" data-act="newDevice">+ Gerät</button><button class="btn" data-act="newGroup">+ Bereich</button><button class="btn${selMode ? ' pri' : ''}" data-act="selMode" title="Auch: Strg/Umschalt + Klick">${selMode ? 'Auswahl beenden' : 'Auswählen'}</button><button class="btn" data-act="relayout">Auto-Layout</button>` +
+    (viewMode === 'rooms' ? '<button class="btn" data-act="floors">Etagen</button>' : '') + `<button class="btn" data-act="newDevice">+ Gerät</button><button class="btn" data-act="newGroup">+ Bereich</button><button class="btn${selMode ? ' pri' : ''}" data-act="selMode" title="Auch: Strg/Umschalt + Klick">${selMode ? 'Auswahl beenden' : 'Auswählen'}</button><button class="btn" data-act="relayout">Auto-Layout</button><button class="btn${bundleOn ? ' tog' : ''}" data-act="bundle" aria-pressed="${bundleOn}" title="Mehrere Verbindungen zwischen denselben Karten als eine Linie mit Zähler zeichnen">Bündeln</button>` +
     `<button class="btn" data-act="fit">Einpassen</button><button class="btn" data-act="svgExport">SVG</button></div>`;
   if (!camSet) { fitView(); camSet = true; } else applyCam();
   bindCanvas();
@@ -790,11 +815,12 @@ function renderTopo() {
 }
 function focusSel() {
   const w = $('#world'); if (!w) return;
-  const t = sel ? topOf(sel) : null;
+  if (ownSel() !== linksOwn && $('#links')) $('#links').innerHTML = linksSvg();
+  const t = sel ? topOf(sel) : null, own = w.querySelector('.link.own') ? '.link.own' : '.link';
   w.classList.toggle('focus', !!t && cards.has(t));
   w.querySelectorAll('.hl').forEach(n => n.classList.remove('hl'));
   if (!t) return;
-  w.querySelectorAll('.link').forEach(n => {
+  w.querySelectorAll(own).forEach(n => {
     if (+n.dataset.a === t || +n.dataset.b === t) {
       n.classList.add('hl');
       const o = w.querySelector(`.card[data-id="${+n.dataset.a === t ? n.dataset.b : n.dataset.a}"]`); if (o) o.classList.add('hl');
@@ -889,7 +915,7 @@ function bindCanvas() {
       const t = start.target, chip = t.closest('.chip'), cn = t.closest('.card'), ln = t.closest('.link');
       if ((selMode || e.ctrlKey || e.metaKey || e.shiftKey) && (chip || cn) && !ro()) toggleMulti(+(chip || cn).dataset.id);
       else if (chip) showDevice(+chip.dataset.id); else if (cn && +cn.dataset.id < 0) showRoom(cards.get(+cn.dataset.id).room); else if (cn) showDevice(+cn.dataset.id);
-      else if (ln) showLink(+ln.dataset.link); else closePanel();
+      else if (ln && ln.dataset.bundle) showBundle(ln.dataset.bundle.split(',').map(Number)); else if (ln) showLink(+ln.dataset.link); else closePanel();
     }
     mode = null;
   };
@@ -1173,6 +1199,20 @@ function linkForm(l) {
   $('[name=kind]', f).addEventListener('change', sync); sync();
 }
 function showLink(id) { const l = S.links.find(x => x.id === id); if (l) linkForm(l); }
+function showBundle(ids) {
+  const ls = ids.map(i => S.links.find(x => x.id === i)).filter(Boolean); if (!ls.length) return;
+  const nm = id => { const c = cards.get(id); return c ? c.room || (c.d && c.d.name) || '' : ''; }, A = topOf(ls[0].a_id), B = topOf(ls[0].b_id);
+  const side = (l, top) => topOf(l.a_id) === top ? [l.a_id, l.a_port] : [l.b_id, l.b_port], ta = topOf(ls[0].a_id), tb = topOf(ls[0].b_id);
+  const rows = ls.map(l => { const [x, xp] = side(l, ta), [y, yp] = topOf(l.a_id) === ta ? [l.b_id, l.b_port] : [l.a_id, l.a_port]; return {l, x: dev(x), xp, y: dev(y), yp}; })
+    .sort((p, q) => (p.x ? p.x.name : '').localeCompare(q.x ? q.x.name : '', 'de'));
+  const cell = (d, port) => `<a href="#" data-act="show" data-id="${d ? d.id : 0}">${esc(d ? d.name : '?')}</a>${port ? ` <span class="mono muted">${esc(port)}</span>` : ''}`;
+  sel = null;
+  openPanel(`${closeBtn}<h2>${ls.length} Verbindungen</h2><p class="muted">${esc(bundleKind(ls[0]))} zwischen ${esc(nm(A))} und ${esc(nm(B))}. In der Karte sind sie zu einer Linie zusammengefasst.</p>` +
+    rows.map(r => `<div class="rowl"><span class="dot ${r.x ? r.x.status : ''}"></span>${cell(r.x, r.xp)}<span class="muted">↔</span>${cell(r.y, r.yp)}` +
+      (ro() ? '' : `<button class="btn sm" style="margin-left:auto" data-act="editLink" data-id="${r.l.id}" aria-label="Verbindung bearbeiten">✎</button>`) + '</div>').join('') +
+    '<div class="acts"><button class="btn" data-act="bundle">Alle einzeln zeichnen</button></div>', 'bundle');
+  focusSel();
+}
 
 // ------------------------------------------------------------ Racks
 const UH = 28;
@@ -1787,6 +1827,7 @@ const ACT = {
   viewMode: d => { viewMode = d.m; closePanel(); renderTopo(); fitView(); },
   floorFilter: d => { floorFilter = d.id === '' ? null : +d.id; closePanel(); renderTopo(); fitView(); },
   floors: () => showFloors(),
+  bundle: () => { bundleOn = !bundleOn; try { localStorage.setItem('homeatlas.bundle', bundleOn ? '1' : '0'); } catch (e) { /* gilt dann nur bis zum Neuladen */ } if (panelMode === 'bundle') closePanel(); renderTopo(); },
   backupNow: async () => { try { toast('Sichere …'); const r = await api('POST', '/api/backups'); toast('Gesichert: ' + r.name); loadBackups(); } catch (e) { toast(e.message, true); } },
   backupDel: async d => { if (!confirm('Diese Sicherung löschen?')) return; try { await api('DELETE', '/api/backups/' + encodeURIComponent(d.name)); toast('Gelöscht'); loadBackups(); } catch (e) { toast(e.message, true); } },
   showRoom: d => showRoom(d.name),

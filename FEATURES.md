@@ -28,6 +28,7 @@ Vollständige Übersicht, was HomeAtlas kann. Einrichtung und Betrieb stehen in 
 - **Größe von Hand:** Bereiche und Karten mit Inhalt am Griff unten rechts ziehen; die Breite bestimmt die Spaltenzahl; zweimal antippen = automatisch
 - **VLAN-Filter**, Gerätesuche springt zur Karte
 - **Ansicht Normal | Räume:** je Raum eine Karte, Verbindungen zwischen Räumen; Bereiche werden dort aufgelöst, auch verschachtelte – jedes Gerät steht in seinem Raum,
+- Bündeln: ab drei Verbindungen gleicher Art zwischen denselben zwei Karten (Bereich, Host, Raum) eine Linie mit Zähler statt vieler Einzellinien; Klick listet die einzelnen Verbindungen, ein gewähltes Gerät zeigt seine eigene Linie, abschaltbar
   ohne eigenen Raum gilt der des nächsten übergeordneten Geräts bzw. Bereichs. Geräte an einer Bridge oder einem Host mit anderem Raum (Lampe im
   Schlafzimmer an der Bridge im Keller) stehen einzeln in ihrem Raum, VMs ohne eigenen Raum bleiben im Host
 - **Etagen:** Räume lassen sich Etagen zuordnen (Raumkarte anklicken oder „Etagen“ in der Raumansicht). Etagen anlegen, umbenennen,

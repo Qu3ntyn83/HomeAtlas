@@ -83,6 +83,7 @@ body.nav-min #collapse .ni{transform:rotate(180deg)}
 .card.off,.chip.off,.link.off{opacity:.16}
 .link .hit{stroke:transparent;stroke-width:16;fill:none;cursor:pointer;pointer-events:stroke}
 .link:hover .core{filter:brightness(1.4)}
+.btn.tog{border-color:var(--faint);background:var(--panel2)}
 #vbar{position:absolute;left:14px;top:12px;right:14px;display:flex;gap:6px;flex-wrap:wrap;pointer-events:none}
 #vbar>*{pointer-events:auto}
 .vp{background:var(--panel);border:1px solid var(--border);border-left-width:4px;border-radius:6px;padding:3px 9px;
