@@ -16,6 +16,9 @@ from . import db
 router = APIRouter()
 DISK_WARN, DISK_BAD = 85, 92
 SKEW_MAX = 120
+TEMP_WARN, TEMP_BAD = 80, 95                    # wärmster Fühler im Rechner (meist CPU)
+DTEMP_WARN, DTEMP_BAD = 55, 65                  # Platte
+WEAR_WARN = 90                                  # SSD: verbrauchte Lebensdauer in Prozent
 MAX_PKGS = 200
 
 
@@ -28,6 +31,35 @@ def _int(v, lo=0, hi=10 ** 9):
 
 def _s(v, n=120):
     return str(v or "").strip()[:n]
+
+
+def _opt(v, lo=0, hi=10 ** 9):
+    return _int(v, lo, hi) if v is not None else None
+
+
+def _health(h):
+    h = h if isinstance(h, dict) else {}
+    smart = [{"dev": _s(x.get("dev"), 30), "model": _s(x.get("model"), 60), "serial": _s(x.get("serial"), 40),
+              "ok": x.get("ok") if isinstance(x.get("ok"), bool) else None, "temp": _opt(x.get("temp"), 0, 200),
+              "realloc": _opt(x.get("realloc")), "pending": _opt(x.get("pending")), "wear": _opt(x.get("wear"), 0, 1000),
+              "media": _opt(x.get("media")), "hours": _opt(x.get("hours"))}
+             for x in (h.get("smart") or [])[:60] if isinstance(x, dict) and x.get("dev")]
+    pools = [{"name": _s(x.get("name"), 60), "kind": _s(x.get("kind"), 20), "state": _s(x.get("state"), 20).upper()}
+             for x in (h.get("pools") or [])[:40] if isinstance(x, dict) and x.get("name")]
+    return {"smart": smart, "pools": pools, "temp": _opt(h.get("temp"), 0, 200)}
+
+
+def _hw(h):
+    if not isinstance(h, dict):
+        return None
+    out = {k: _s(h.get(k), 80) for k in ("vendor", "model", "serial", "board", "bios", "cpu", "virt")}
+    out.update({"cores": _opt(h.get("cores"), 0, 4096), "ram_mb": _opt(h.get("ram_mb")),
+                "disks": [{"name": _s(x.get("name"), 30), "size_gb": _opt(x.get("size_gb")), "rota": bool(x.get("rota")),
+                           "model": _s(x.get("model"), 60), "serial": _s(x.get("serial"), 40)}
+                          for x in (h.get("disks") or [])[:60] if isinstance(x, dict) and x.get("name")],
+                "nics": [{"name": _s(x.get("name"), 30), "mac": _s(x.get("mac"), 20).lower(), "speed": _opt(x.get("speed"), 0, 10 ** 7)}
+                         for x in (h.get("nics") or [])[:40] if isinstance(x, dict) and x.get("name")]})
+    return out if any(v for v in out.values()) else None
 
 
 def normalize(d, now):
@@ -59,7 +91,8 @@ def normalize(d, now):
                         "packages": pkgs},
             "disks": disks, "failed_units": [_s(u, 100) for u in (d.get("failed_units") or [])[:40] if u],
             "load": _int((d.get("load") or {}).get("pct"), 0, 10000) if isinstance(d.get("load"), dict) else None,
-            "mem_pct": _int(d.get("mem_pct"), 0, 100), "uptime_h": _int(d.get("uptime_h")), "skew": skew}
+            "mem_pct": _int(d.get("mem_pct"), 0, 100), "uptime_h": _int(d.get("uptime_h")), "skew": skew,
+            "health": _health(d.get("health")), "hw": _hw(d.get("hw"))}
 
 
 def find_device(rep, device_id=None):
@@ -80,7 +113,7 @@ def summary(rep, received):
             "interval_min": rep["interval_min"], "updates_checked": u.get("checked"),
             "updates": u["total"], "security": u["security"], "reboot": u["reboot"], "manager": u["manager"], "update_error": u["error"],
             "disks": rep["disks"], "failed_units": rep["failed_units"], "load": rep["load"], "mem_pct": rep["mem_pct"],
-            "uptime_h": rep["uptime_h"], "skew": rep["skew"]}
+            "uptime_h": rep["uptime_h"], "skew": rep["skew"], "health": rep.get("health") or {}}
 
 
 def stale_after(r):
@@ -110,6 +143,24 @@ def problems(r, now):
     if r.get("failed_units"):
         n = len(r["failed_units"])
         out.append(("units", "bad", f"{n} Dienst{'e' if n != 1 else ''} fehlgeschlagen: " + ", ".join(r["failed_units"][:3]) + (" …" if n > 3 else "")))
+    h = r.get("health") or {}
+    for x in h.get("smart") or []:
+        label = f"Platte {x['dev']}" + (f" ({x['model']})" if x.get("model") else "")
+        if x.get("ok") is False:
+            out.append(("smart:" + x["dev"], "bad", f"{label} meldet einen SMART-Fehler"))
+        elif (x.get("realloc") or 0) > 0 or (x.get("pending") or 0) > 0 or (x.get("media") or 0) > 0:
+            n = (x.get("realloc") or 0) + (x.get("pending") or 0) + (x.get("media") or 0)
+            out.append(("smartwarn:" + x["dev"], "warn", f"{label}: {n} defekte oder unsichere Sektoren"))
+        if (x.get("wear") or 0) >= WEAR_WARN:
+            out.append(("wear:" + x["dev"], "warn", f"{label}: Lebensdauer zu {x['wear']} % verbraucht"))
+        if (x.get("temp") or 0) >= DTEMP_WARN:
+            out.append(("dtemp:" + x["dev"], "bad" if x["temp"] >= DTEMP_BAD else "warn", f"{label} ist {x['temp']} °C warm"))
+    for p in h.get("pools") or []:
+        if p.get("state") and p["state"] != "ONLINE":
+            what = "ZFS-Pool" if p.get("kind") == "zfs" else "RAID"
+            out.append(("pool:" + p["name"], "bad", f"{what} {p['name']} ist nicht in Ordnung ({p['state'].lower()})"))
+    if (h.get("temp") or 0) >= TEMP_WARN:
+        out.append(("temp", "bad" if h["temp"] >= TEMP_BAD else "warn", f"Temperatur {h['temp']} °C"))
     if r.get("skew") is not None and abs(r["skew"]) > SKEW_MAX:
         out.append(("skew", "warn", f"Uhr weicht um {abs(r['skew'])} s ab"))
     return out
@@ -143,7 +194,12 @@ def store(rep, device_id=None):
                 "hint": "Kein Gerät mit dieser Adresse oder diesem Namen. In HomeAtlas unter Patchstand zuordnen oder das Gerät anlegen."}
     meta = dict(dev.get("meta") or {})
     meta["report"] = summary(rep, now)
+    if rep.get("hw"):
+        meta["inventory"] = {**rep["hw"], "seen": now}
     patch = {"meta": _tell(dev, meta, now)}
+    hw = rep.get("hw") or {}                                 # Doku füllen, aber nichts überschreiben, was schon dasteht
+    if hw.get("model") and not dev.get("model") and not hw.get("virt"):
+        patch["model"] = " ".join(x for x in (hw.get("vendor"), hw["model"]) if x)[:120]
     if rep["os"] and not dev.get("os"):
         patch["os"] = rep["os"]
     db.update("devices", dev["id"], patch)

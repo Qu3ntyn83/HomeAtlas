@@ -278,7 +278,9 @@ Die Seite **Patchstand** zeigt je Rechner offene Updates (mit Anteil Sicherheits
 
 Der Melder ändert nichts am System. Unter Linux liest er, was der Paketmanager bereits weiß; mit `REFRESH=1` in `/etc/homeatlas-report.conf` holt er vorher die Paketlisten. Ein Rechner wird über seine IP-Adresse oder seinen Namen dem Gerät zugeordnet, sonst erscheint er unter „Melder ohne Gerät“.
 
-Als Problem gelten: Sicherheitsupdates, ausstehender Neustart, Platte ab 85 % (ab 92 % dringend), fehlgeschlagene Dienste, eine um mehr als zwei Minuten falsche Uhr und eine Meldung, die länger als das Doppelte des Abstands ausbleibt. Für jedes neu aufgetretene Problem geht einmal eine Benachrichtigung raus.
+Der Linux-Melder liest außerdem den Zustand der Hardware: SMART je Platte (dafür muss `smartmontools` installiert sein), ZFS-Pools, Linux-RAID und Temperaturen. Dazu schickt er ein Inventar (Modell, Seriennummer, Prozessor, Arbeitsspeicher, Platten, Netzwerkkarten), das im Gerätepanel unter „Inventar“ steht.
+
+Als Problem gelten: Sicherheitsupdates, ausstehender Neustart, Platte ab 85 % (ab 92 % dringend), fehlgeschlagene Dienste, SMART-Fehler, defekte Sektoren, ein Pool oder RAID, der nicht in Ordnung ist, zu warme Platten, eine um mehr als zwei Minuten falsche Uhr und eine Meldung, die länger als das Doppelte des Abstands ausbleibt. Für jedes neu aufgetretene Problem geht einmal eine Benachrichtigung raus.
 
 ### Schreiben: Pi-hole und „Dienst veröffentlichen“
 

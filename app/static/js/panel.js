@@ -110,7 +110,21 @@ function showDevice(id, keep) {
     (rp.reboot ? '<div class="rowl"><span>Neustart</span><b style="margin-left:auto" class="lv warn">steht aus</b></div>' : '') +
     (rp.disks || []).map(k => `<div class="rowl"><span class="mono">${esc(k.mount)}</span><span style="margin-left:auto" class="lv ${k.used_pct >= 92 ? 'bad' : k.used_pct >= 85 ? 'warn' : ''}">${k.used_pct} % von ${k.size_gb} GB</span></div>`).join('') +
     ((rp.failed_units || []).length ? `<div class="rowl"><span>Fehlgeschlagene Dienste</span><span style="margin-left:auto" class="lv bad">${esc(rp.failed_units.join(', '))}</span></div>` : '') +
+    (((rp.health || {}).pools || []).map(p => `<div class="rowl"><span>${p.kind === 'zfs' ? 'ZFS-Pool' : 'RAID'} <span class="mono">${esc(p.name)}</span></span><b style="margin-left:auto" class="lv ${p.state === 'ONLINE' ? 'ok' : 'bad'}">${p.state === 'ONLINE' ? 'in Ordnung' : esc(p.state.toLowerCase())}</b></div>`).join('')) +
+    (((rp.health || {}).smart || []).map(x => { const bad = x.ok === false, warn = (x.realloc || 0) + (x.pending || 0) + (x.media || 0) > 0 || (x.wear || 0) >= 90 || (x.temp || 0) >= 55;
+      return `<div class="rowl" style="flex-wrap:wrap"><span>Platte <span class="mono">${esc(x.dev)}</span></span><span class="muted" style="font-size:12px">${esc(x.model || '')}</span>` +
+        `<span style="margin-left:auto" class="lv ${bad ? 'bad' : warn ? 'warn' : 'ok'}">${[x.temp != null ? x.temp + ' °C' : '', x.wear != null ? x.wear + ' % verbraucht' : '', (x.realloc || 0) + (x.pending || 0) + (x.media || 0) > 0 ? ((x.realloc || 0) + (x.pending || 0) + (x.media || 0)) + ' defekte Sektoren' : '', bad ? 'SMART-Fehler' : x.ok === true ? 'SMART in Ordnung' : ''].filter(Boolean).join(' · ')}</span></div>`; }).join('')) +
+    ((rp.health || {}).temp != null ? `<div class="rowl"><span>Temperatur</span><span style="margin-left:auto" class="lv ${rp.health.temp >= 95 ? 'bad' : rp.health.temp >= 80 ? 'warn' : ''}">${rp.health.temp} °C</span></div>` : '') +
     `<div class="rowl"><span class="muted">${esc([rp.os, rp.kernel].filter(Boolean).join(' · '))}</span></div>`;
+  const hw = (d.meta || {}).inventory;
+  if (hw) h += '<h3>Inventar <span class="muted" style="font-weight:400;text-transform:none;letter-spacing:0">laut Melder</span></h3><dl class="facts">' +
+    fact('Gerät', esc([hw.vendor, hw.model].filter(Boolean).join(' ')) + (hw.virt ? ` <span class="pill">virtuell: ${esc(hw.virt)}</span>` : '')) +
+    fact('Seriennummer', hw.serial && !/^(0|none|not specified|to be filled|default string|system serial)/i.test(hw.serial) ? `<span class="mono">${esc(hw.serial)}</span>` : '') +
+    fact('Mainboard', esc(hw.board || '')) + fact('BIOS', esc(hw.bios || '')) +
+    fact('Prozessor', esc(hw.cpu || '') + (hw.cores ? ` <span class="muted">· ${hw.cores} Kerne</span>` : '')) +
+    fact('Arbeitsspeicher', hw.ram_mb ? (hw.ram_mb >= 1024 ? (hw.ram_mb / 1024).toFixed(hw.ram_mb % 1024 > 100 ? 1 : 0).replace('.', ',') + ' GB' : hw.ram_mb + ' MB') : '') + '</dl>' +
+    (hw.disks || []).map(k => `<div class="rowl" style="flex-wrap:wrap"><span class="mono">${esc(k.name)}</span><span>${esc(k.model || (k.rota ? 'Festplatte' : 'SSD'))}</span><span class="muted" style="margin-left:auto;font-size:12px">${k.size_gb ? k.size_gb + ' GB · ' : ''}${k.rota ? 'HDD' : 'SSD'}${k.serial ? ' · <span class="mono">' + esc(k.serial) + '</span>' : ''}</span></div>`).join('') +
+    (hw.nics || []).map(k => `<div class="rowl"><span class="mono">${esc(k.name)}</span><span class="mono muted" style="font-size:12px">${esc(k.mac || '')}</span><span class="muted" style="margin-left:auto;font-size:12px">${k.speed ? (k.speed >= 1000 ? k.speed / 1000 + ' Gbit/s' : k.speed + ' Mbit/s') : ''}</span></div>`).join('');
   h += `<h3>Notizen</h3>` + ((d.memo || '').trim() ? `<div class="memo">${esc(d.memo.trim())}</div>` : '<span class="muted" style="font-size:13px">keine</span>') +
     `<div class="acts"><button class="btn sm" data-act="editMemo" data-id="${id}">${(d.memo || '').trim() ? 'Bearbeiten' : 'Notiz schreiben'}</button>` +
     ((d.memo || '').trim() ? `<button class="btn sm" data-act="memoToggle" data-id="${id}" aria-pressed="${d.memo_show ? 'true' : 'false'}">${d.memo_show ? 'Auf der Karte ausblenden' : 'Auf der Karte einblenden'}</button>` : '') + '</div>';

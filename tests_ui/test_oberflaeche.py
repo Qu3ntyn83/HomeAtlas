@@ -215,3 +215,18 @@ def test_dienste_schlagen_docker_container_vor(ui, lab):
     box.locator('button[data-act="svcCand"][data-id="%d"]' % cid).click()
     page.wait_for_function("id => HA.S.services.some(s => s.device_id === id && s.url === 'http://192.168.1.40:15678' && s.icon === 'n8n')", arg=cid)
     page.wait_for_function("id => !document.querySelector('.svccand button[data-id=\"' + id + '\"]')", arg=cid)
+
+
+def test_geraet_zeigt_hardware_zustand_und_inventar(ui, lab):
+    r = ui.app.api.post("/api/report", json={"host": "host", "device_id": lab["Host"], "interval_min": 5, "updates": {"total": 0},
+                                              "health": {"smart": [{"dev": "sda", "model": "WD Red", "ok": False, "temp": 41}],
+                                                         "pools": [{"name": "tank", "kind": "zfs", "state": "DEGRADED"}], "temp": 61},
+                                              "hw": {"vendor": "Supermicro", "model": "X11", "cpu": "Xeon E-2236", "cores": 12, "ram_mb": 65536,
+                                                     "disks": [{"name": "sda", "size_gb": 4000, "rota": True, "model": "WD Red", "serial": "W1"}]}})
+    assert r.status_code == 200 and r.json()["matched"], r.text
+    page = ui.go("topo")
+    ui.reload_state()
+    page.evaluate("HA.ACT.show({id: %d})" % lab["Host"])
+    text = page.locator("#panel").text_content()
+    for part in ("SMART-Fehler", "ZFS-Pool", "degraded", "61 °C", "Xeon E-2236", "12 Kerne", "64 GB", "4000 GB"):
+        assert part in text, part

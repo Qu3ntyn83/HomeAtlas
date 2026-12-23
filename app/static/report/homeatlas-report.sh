@@ -6,13 +6,14 @@
 #   Pakete sofort neu prüfen: homeatlas-report --full
 #   Entfernen:              sh homeatlas-report.sh --uninstall
 #
+# Für den Plattenzustand braucht es smartmontools (smartctl); ohne das Paket fehlt nur dieser Teil.
 # Der Schlüssel braucht in HomeAtlas nur das Recht „Melden“. Er steht in /etc/homeatlas-report.conf (nur root lesbar).
 # Das Skript ändert nichts am System: Es liest, was der Paketmanager bereits weiß. Mit REFRESH=1 in der
 # Konfiguration holt es vorher die Paketlisten (apt-get update, dnf makecache …).
 # Gemeldet wird alle INTERVAL_MIN Minuten (Standard 5): Platten, Last, Speicher, Dienste. Die Paketliste ist teurer und
 # wird nur alle PKG_H Stunden (Standard 24) neu geprüft; dazwischen schickt der Melder den gemerkten Stand mit.
 # Exitcode 0 = gesendet, 1 = Senden fehlgeschlagen, 2 = Konfiguration fehlt.
-VERSION="linux-1.1"
+VERSION="linux-1.2"
 CACHE="${HOMEATLAS_CACHE:-/var/cache/homeatlas-report}"
 CONF="${HOMEATLAS_CONF:-/etc/homeatlas-report.conf}"
 SELF_DST="/usr/local/sbin/homeatlas-report"
@@ -151,9 +152,74 @@ if have systemctl; then
   UNITS="$(systemctl --failed --no-legend --plain 2>/dev/null | awk 'NF {printf "%s\"%s\"", (n++?",":""), $1}')"
 fi
 
-JSON="$(printf '{"host":"%s","ips":[%s],"os":"%s","kernel":"%s","agent":"%s","interval_min":%s,"now":%s,"updates":{"manager":"%s","total":%s,"security":%s,"reboot":%s,"error":"%s","checked":%s,"packages":[%s]},"disks":[%s],"failed_units":[%s],"load":{"pct":%s},"mem_pct":%s,"uptime_h":%s}' \
+# ---- Hardware-Zustand: SMART, Pools, RAID, Temperatur. smartctl weckt schlafende Platten nicht (-n standby).
+jstr() { printf '%s' "$1" | tr -d '\000-\037"\\' | sed 's/^ *//; s/ *$//'; }
+SMART=""
+if have smartctl && have lsblk && [ "$(id -u)" = 0 ]; then
+  for D in $(lsblk -dn -o NAME,TYPE 2>/dev/null | awk '$2=="disk" && $1 !~ /^(loop|zd|ram|zram|sr|fd|nbd)/ {print $1}'); do
+    O="$(smartctl -n standby -H -A -i "/dev/$D" 2>/dev/null)"
+    [ $(( $? & 2 )) -ne 0 ] && continue                       # schläft oder lässt sich nicht öffnen
+    S="$(printf '%s\n' "$O" | awk -v dev="$D" '
+      function clean(s) { gsub(/["\\]/, "", s); sub(/^[ \t]+/, "", s); sub(/[ \t]+$/, "", s); return s }
+      /^(Device Model|Model Number|Product):/ { m=$0; sub(/^[^:]*:/, "", m); model=clean(m) }
+      /^Serial [Nn]umber:/ { m=$0; sub(/^[^:]*:/, "", m); serial=clean(m) }
+      /overall-health self-assessment test result:/ { ok=($NF=="PASSED")?"true":"false" }
+      /^SMART Health Status:/ { ok=($NF=="OK")?"true":"false" }
+      $1==5 && $2 ~ /Reallocated_Sector/ { realloc=$10+0 }
+      $1==197 { pending=$10+0 }
+      ($1==194 || $1==190) && temp=="" { temp=$10+0 }
+      /^Temperature:/ && temp=="" { temp=$2+0 }
+      /^Current Drive Temperature:/ && temp=="" { temp=$4+0 }
+      /^Percentage Used:/ { w=$3; sub(/%/, "", w); wear=w+0 }
+      /^Media and Data Integrity Errors:/ { media=$NF+0 }
+      /^Power_On_Hours|^ *9 Power_On_Hours/ { hours=$10+0 }
+      /^Power On Hours:/ { h=$4; gsub(/[,.]/, "", h); hours=h+0 }
+      END { if (ok=="") ok="null";
+        printf "{\"dev\":\"%s\",\"model\":\"%s\",\"serial\":\"%s\",\"ok\":%s,\"temp\":%s,\"realloc\":%s,\"pending\":%s,\"wear\":%s,\"media\":%s,\"hours\":%s}",
+          dev, model, serial, ok, (temp==""?"null":temp), (realloc==""?"null":realloc), (pending==""?"null":pending), (wear==""?"null":wear), (media==""?"null":media), (hours==""?"null":hours) }')"
+    SMART="${SMART:+$SMART,}$S"
+  done
+fi
+POOLS=""
+if have zpool; then
+  POOLS="$(zpool list -H -o name,health 2>/dev/null | awk 'NF>=2 {printf "%s{\"name\":\"%s\",\"kind\":\"zfs\",\"state\":\"%s\"}", (n++?",":""), $1, $2}')"
+fi
+if [ -r /proc/mdstat ]; then
+  M="$(awk '/^md[0-9a-z_]* :/ {name=$1; lvl=$4} /\[[U_]+\]/ && name!="" {st=($0 ~ /\[[U]*_[U_]*\]/)?"DEGRADED":"ONLINE"; printf "%s{\"name\":\"%s\",\"kind\":\"%s\",\"state\":\"%s\"}", (n++?",":""), name, lvl, st; name=""}' /proc/mdstat 2>/dev/null)"
+  [ -n "$M" ] && POOLS="${POOLS:+$POOLS,}$M"
+fi
+TEMP=""
+for F in /sys/class/hwmon/hwmon*/temp*_input; do
+  [ -r "$F" ] || continue
+  V="$(cat "$F" 2>/dev/null)"; case "$V" in ''|*[!0-9]*) continue ;; esac
+  V=$((V / 1000)); [ "$V" -gt 0 ] && [ "$V" -lt 150 ] && { [ -z "$TEMP" ] || [ "$V" -gt "$TEMP" ]; } && TEMP="$V"
+done
+
+# ---- Inventar: was verbaut ist
+dmi() { [ -r "/sys/class/dmi/id/$1" ] && jstr "$(cat "/sys/class/dmi/id/$1" 2>/dev/null)"; }
+CPU="$(jstr "$(awk -F: '/^model name|^Model|^cpu model/ {print $2; exit}' /proc/cpuinfo 2>/dev/null)")"
+RAM_MB="$(awk '/^MemTotal:/ {printf "%d", $2/1024}' /proc/meminfo 2>/dev/null)"
+VIRT="$(have systemd-detect-virt && systemd-detect-virt 2>/dev/null)"; [ "$VIRT" = none ] && VIRT=""
+HWDISKS=""
+if have lsblk; then
+  HWDISKS="$(lsblk -dn -b -P -o NAME,SIZE,ROTA,TYPE,MODEL,SERIAL 2>/dev/null | awk '
+    function val(k,   r) { if (match($0, k "=\"[^\"]*\"")) { r=substr($0, RSTART+length(k)+2, RLENGTH-length(k)-3); gsub(/\\/, "", r); sub(/[ \t]+$/, "", r); return r } return "" }
+    { if (val("TYPE")!="disk" || val("NAME") ~ /^(loop|zd|ram|zram|sr|fd|nbd)/) next;
+      printf "%s{\"name\":\"%s\",\"size_gb\":%d,\"rota\":%s,\"model\":\"%s\",\"serial\":\"%s\"}", (n++?",":""), val("NAME"), val("SIZE")/1000000000, (val("ROTA")=="1"?"true":"false"), val("MODEL"), val("SERIAL") }')"
+fi
+NICS=""
+for N in /sys/class/net/*; do
+  [ -e "$N/device" ] || continue                              # nur echte Karten, keine Brücken und virtuellen Enden
+  SP="$(cat "$N/speed" 2>/dev/null)"; case "$SP" in ''|*[!0-9]*) SP=null ;; esac
+  NICS="${NICS:+$NICS,}$(printf '{"name":"%s","mac":"%s","speed":%s}' "$(jstr "${N##*/}")" "$(jstr "$(cat "$N/address" 2>/dev/null)")" "$SP")"
+done
+HW="$(printf '{"vendor":"%s","model":"%s","serial":"%s","board":"%s","bios":"%s","cpu":"%s","cores":%s,"ram_mb":%s,"virt":"%s","disks":[%s],"nics":[%s]}' \
+  "$(dmi sys_vendor)" "$(dmi product_name)" "$(dmi product_serial)" "$(dmi board_name)" "$(dmi bios_version)" "$CPU" "${CPUS:-null}" "${RAM_MB:-null}" "$(jstr "$VIRT")" "$HWDISKS" "$NICS")"
+HEALTH="$(printf '{"smart":[%s],"pools":[%s],"temp":%s}' "$SMART" "$POOLS" "${TEMP:-null}")"
+
+JSON="$(printf '{"host":"%s","ips":[%s],"os":"%s","kernel":"%s","agent":"%s","interval_min":%s,"now":%s,"updates":{"manager":"%s","total":%s,"security":%s,"reboot":%s,"error":"%s","checked":%s,"packages":[%s]},"disks":[%s],"failed_units":[%s],"load":{"pct":%s},"mem_pct":%s,"uptime_h":%s,"health":%s,"hw":%s}' \
   "$(esc "$HOST")" "$IPS" "$(esc "$OS")" "$(esc "$KERNEL")" "$VERSION" "$INTERVAL_MIN" "$NOW" \
-  "$MGR" "${TOTAL:-null}" "${SEC:-null}" "$REBOOT" "$(esc "$UERR")" "$CHECKED" "$PKGS" "$DISKS" "$UNITS" "${LOAD:-null}" "${MEM:-null}" "${UPH:-null}")"
+  "$MGR" "${TOTAL:-null}" "${SEC:-null}" "$REBOOT" "$(esc "$UERR")" "$CHECKED" "$PKGS" "$DISKS" "$UNITS" "${LOAD:-null}" "${MEM:-null}" "${UPH:-null}" "$HEALTH" "$HW")"
 
 if [ -n "$DRY" ]; then printf '%s\n' "$JSON"; exit 0; fi
 

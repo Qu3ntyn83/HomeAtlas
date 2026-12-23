@@ -98,5 +98,26 @@ class ReportTests(unittest.TestCase):
         self.assertEqual((old["interval_min"], reports.stale_after(reports.summary(old, now))), (1440, 49 * 3600))
 
 
+    def test_hardware_health_and_inventory(self):
+        now = int(db.now())
+        health = {"smart": [{"dev": "sda", "model": "WD Red", "ok": True, "temp": 33, "realloc": 8, "pending": 0},
+                            {"dev": "nvme0n1", "model": "980 PRO", "ok": False, "temp": 66, "wear": 93, "media": 2},
+                            {"dev": "sdb", "ok": True, "temp": 30, "realloc": 0}],
+                  "pools": [{"name": "tank", "kind": "zfs", "state": "degraded"}, {"name": "rpool", "kind": "zfs", "state": "ONLINE"},
+                            {"name": "md0", "kind": "raid1", "state": "DEGRADED"}], "temp": 82}
+        hw = {"vendor": "Supermicro", "model": "X11SCL-F", "serial": "S123", "cpu": "Xeon E-2236", "cores": 12, "ram_mb": 64000,
+              "disks": [{"name": "sda", "size_gb": 4000, "rota": True, "model": "WD Red", "serial": "W1"}], "nics": [{"name": "eno1", "mac": "AA:BB:CC:00:11:22", "speed": 1000}]}
+        rep = reports.normalize({**REP, "updates": {"total": 0}, "disks": [], "failed_units": [], "now": now, "health": health, "hw": hw}, now)
+        reports.store(rep)
+        d = db.one("SELECT * FROM devices WHERE id=?", (self.dev,))
+        got = {k: lvl for k, lvl, _ in reports.problems(d["meta"]["report"], now)}
+        self.assertEqual(got, {"smartwarn:sda": "warn", "smart:nvme0n1": "bad", "wear:nvme0n1": "warn", "dtemp:nvme0n1": "bad",
+                               "pool:tank": "bad", "pool:md0": "bad", "temp": "warn"})
+        self.assertEqual((d["model"], d["meta"]["inventory"]["cpu"], d["meta"]["inventory"]["nics"][0]["mac"]), ("Supermicro X11SCL-F", "Xeon E-2236", "aa:bb:cc:00:11:22"))
+        self.assertTrue(any("SMART-Fehler" in t for _, t in self.sent))               # ein Plattenfehler geht sofort raus
+        old = reports.normalize({**REP, "now": now}, now)                            # Melder ohne Hardware-Teil: nichts kaputt
+        self.assertEqual((old["health"], old["hw"]), ({"smart": [], "pools": [], "temp": None}, None))
+
+
 if __name__ == "__main__":
     unittest.main()

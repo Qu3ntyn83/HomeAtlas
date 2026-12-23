@@ -214,6 +214,9 @@ Daten aus der OPNsense (beim Abgleich der Anbindung), abgeglichen mit der Dokume
 ## Patchstand
 
 - Seite **Patchstand**: je Rechner offene Updates, Sicherheitsupdates, Neustart, Platte, fehlgeschlagene Dienste, Alter der Meldung; dazu Firmware aus den Anbindungen
+- **Linux-Melder im Minutentakt:** Platten, Last, Speicher und Dienste alle 5 Minuten; die Paketliste einmal am Tag
+- **Hardware-Zustand:** SMART je Platte (Fehler, defekte Sektoren, SSD-Verschleiß, Temperatur), ZFS-Pools, Linux-RAID, wärmster Fühler; Probleme erscheinen im Patchstand und gehen als Nachricht raus
+- **Hardware-Inventar** im Gerätepanel: Hersteller, Modell, Seriennummer, Mainboard, BIOS, Prozessor, Arbeitsspeicher, Platten und Netzwerkkarten mit Seriennummer und MAC
 - Melder-Skripte für Linux (sh) und Windows (PowerShell 5.1), Abruf direkt von HomeAtlas, Einrichtung mit einem Befehl
 - API-Schlüssel mit dem Recht „Melden“: darf nur Berichte abliefern
 - ausbleibende Meldung ist selbst ein Problem; Benachrichtigung je neuem Problem
