@@ -280,6 +280,8 @@ Der Melder ändert nichts am System. Unter Linux liest er, was der Paketmanager 
 
 Der Linux-Melder liest außerdem den Zustand der Hardware: SMART je Platte (dafür muss `smartmontools` installiert sein), ZFS-Pools, Linux-RAID und Temperaturen. Dazu schickt er ein Inventar (Modell, Seriennummer, Prozessor, Arbeitsspeicher, Platten, Netzwerkkarten), das im Gerätepanel unter „Inventar“ steht.
 
+Aus den Meldungen entsteht ein **Verlauf**: Last, Arbeitsspeicher, Plattenbelegung und Temperaturen stehen im Gerätepanel als Graph. Einzelwerte bleiben 48 Stunden, Stundenwerte 30 Tage, Tageswerte gut ein Jahr.
+
 Als Problem gelten: Sicherheitsupdates, ausstehender Neustart, Platte ab 85 % (ab 92 % dringend), fehlgeschlagene Dienste, SMART-Fehler, defekte Sektoren, ein Pool oder RAID, der nicht in Ordnung ist, zu warme Platten, eine um mehr als zwei Minuten falsche Uhr und eine Meldung, die länger als das Doppelte des Abstands ausbleibt. Für jedes neu aufgetretene Problem geht einmal eine Benachrichtigung raus.
 
 ### Schreiben: Pi-hole und „Dienst veröffentlichen“

@@ -553,3 +553,10 @@ ol.steps{margin:0;padding-left:20px;display:grid;gap:10px}pre.cmd{background:var
 .igerr{border-color:var(--bad);margin-bottom:4px}.igpick{display:flex;justify-content:space-between;align-items:center;width:100%;text-align:left;padding:10px 12px;margin-bottom:6px;min-height:44px;border:1px solid var(--border);border-radius:7px;background:var(--panel2);color:inherit;font:inherit;cursor:pointer}
 .igpick:hover{border-color:var(--faint)}
 @media(max-width:700px){.igr{grid-template-columns:9px 1fr auto}.igs{grid-column:2/4;white-space:normal}}
+
+/* Verlauf im Gerätepanel */
+.mxh{display:flex;align-items:center;gap:10px}.mxh .seg{margin-left:auto;text-transform:none;letter-spacing:0}
+.mxc{margin:0 0 10px}.mxt{display:flex;gap:8px;align-items:baseline;font-size:12.5px;margin-bottom:2px}.mxt b{font-weight:600}.mxt .muted{margin-left:auto;font-size:11.5px}
+.mxc svg{display:block;width:100%;height:46px;background:var(--panel2);border:1px solid var(--border);border-radius:6px}
+.mxl{fill:none;stroke:var(--link);stroke-width:1.4;vector-effect:non-scaling-stroke}.mxa{fill:var(--link);opacity:.12}
+.mxpk{fill:none;stroke:var(--warn);stroke-width:1;stroke-dasharray:2 3;vector-effect:non-scaling-stroke;opacity:.8}
