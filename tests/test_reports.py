@@ -82,5 +82,21 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(db.one("SELECT count(*) c FROM reports")["c"], 0)
 
 
+    def test_minute_interval_and_stale(self):
+        """Melder im Minutentakt: stumm nach zwei ausgelassenen Meldungen plus zehn Minuten, nicht erst nach Tagen."""
+        now = int(db.now())
+        rep = reports.normalize({**REP, "interval_h": None, "interval_min": 5, "now": now,
+                                 "updates": {**REP["updates"], "checked": now - 7200}}, now)
+        self.assertEqual((rep["interval_min"], rep["updates"]["checked"]), (5, now - 7200))
+        reports.store(rep)
+        r = db.one("SELECT meta FROM devices WHERE id=?", (self.dev,))["meta"]["report"]
+        self.assertEqual((r["interval_min"], r["updates_checked"]), (5, now - 7200))
+        self.assertEqual(reports.stale_after(r), 1200)
+        self.assertNotIn("stale", [k for k, _, _ in reports.problems(r, now + 1100)])
+        self.assertEqual([k for k, _, _ in reports.problems(r, now + 1300)], ["stale"])
+        old = reports.normalize({**REP, "now": now}, now)                      # älterer Melder: nur Stunden
+        self.assertEqual((old["interval_min"], reports.stale_after(reports.summary(old, now))), (1440, 49 * 3600))
+
+
 if __name__ == "__main__":
     unittest.main()

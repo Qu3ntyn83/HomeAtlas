@@ -1,15 +1,19 @@
 #!/bin/sh
 # HomeAtlas-Melder für Linux: schickt Patchstand, Plattenplatz und fehlgeschlagene Dienste an HomeAtlas.
 #
-#   Einrichten (als root):  sh homeatlas-report.sh --install http://homeatlas:8099 ha_DEIN_SCHLUESSEL
+#   Einrichten (als root):  sh homeatlas-report.sh --install http://homeatlas:8099 ha_DEIN_SCHLUESSEL [Minuten]
 #   Probelauf ohne Senden:  sh homeatlas-report.sh --dry-run
+#   Pakete sofort neu prüfen: homeatlas-report --full
 #   Entfernen:              sh homeatlas-report.sh --uninstall
 #
 # Der Schlüssel braucht in HomeAtlas nur das Recht „Melden“. Er steht in /etc/homeatlas-report.conf (nur root lesbar).
 # Das Skript ändert nichts am System: Es liest, was der Paketmanager bereits weiß. Mit REFRESH=1 in der
 # Konfiguration holt es vorher die Paketlisten (apt-get update, dnf makecache …).
+# Gemeldet wird alle INTERVAL_MIN Minuten (Standard 5): Platten, Last, Speicher, Dienste. Die Paketliste ist teurer und
+# wird nur alle PKG_H Stunden (Standard 24) neu geprüft; dazwischen schickt der Melder den gemerkten Stand mit.
 # Exitcode 0 = gesendet, 1 = Senden fehlgeschlagen, 2 = Konfiguration fehlt.
-VERSION="linux-1.0"
+VERSION="linux-1.1"
+CACHE="${HOMEATLAS_CACHE:-/var/cache/homeatlas-report}"
 CONF="${HOMEATLAS_CONF:-/etc/homeatlas-report.conf}"
 SELF_DST="/usr/local/sbin/homeatlas-report"
 LC_ALL=C; export LC_ALL
@@ -19,16 +23,18 @@ have() { command -v "$1" >/dev/null 2>&1; }
 
 install_self() {
   [ "$(id -u)" = 0 ] || { echo "Bitte als root ausführen." >&2; exit 2; }
-  [ -n "$1" ] && [ -n "$2" ] || { echo "Aufruf: $0 --install <URL> <Schlüssel> [Stunden]" >&2; exit 2; }
+  [ -n "$1" ] && [ -n "$2" ] || { echo "Aufruf: $0 --install <URL> <Schlüssel> [Minuten]" >&2; exit 2; }
+  MIN="${3:-5}"
+  case "$MIN" in ''|*[!0-9]*|0) echo "Minuten muss eine Zahl ab 1 sein." >&2; exit 2 ;; esac
   umask 077
-  printf 'URL="%s"\nTOKEN="%s"\nINTERVAL_H=%s\nREFRESH=0\n' "${1%/}" "$2" "${3:-24}" > "$CONF"
+  printf 'URL="%s"\nTOKEN="%s"\nINTERVAL_MIN=%s\nPKG_H=24\nREFRESH=0\n' "${1%/}" "$2" "$MIN" > "$CONF"
   cp "$0" "$SELF_DST" && chmod 755 "$SELF_DST"
   if have systemctl && [ -d /etc/systemd/system ]; then
     printf '[Unit]\nDescription=HomeAtlas-Melder\nAfter=network-online.target\n\n[Service]\nType=oneshot\nExecStart=%s\n' "$SELF_DST" > /etc/systemd/system/homeatlas-report.service
-    printf '[Unit]\nDescription=HomeAtlas-Melder\n\n[Timer]\nOnBootSec=5min\nOnUnitActiveSec=%sh\nRandomizedDelaySec=15min\nPersistent=true\n\n[Install]\nWantedBy=timers.target\n' "${3:-24}" > /etc/systemd/system/homeatlas-report.timer
+    printf '[Unit]\nDescription=HomeAtlas-Melder\n\n[Timer]\nOnBootSec=2min\nOnUnitActiveSec=%smin\nRandomizedDelaySec=%ss\nAccuracySec=15s\n\n[Install]\nWantedBy=timers.target\n' "$MIN" "$([ "$MIN" -ge 60 ] && echo 600 || echo 20)" > /etc/systemd/system/homeatlas-report.timer
     systemctl daemon-reload && systemctl enable --now homeatlas-report.timer
   else
-    if [ "${3:-24}" -ge 24 ]; then WHEN="17 3 * * *"; else WHEN="17 */${3} * * *"; fi
+    if [ "$MIN" -ge 1440 ]; then WHEN="17 3 * * *"; elif [ "$MIN" -ge 60 ]; then WHEN="17 */$((MIN / 60)) * * *"; else WHEN="*/$MIN * * * *"; fi
     printf '%s root %s >/dev/null 2>&1\n' "$WHEN" "$SELF_DST" > /etc/cron.d/homeatlas-report
   fi
   echo "Eingerichtet. Erste Meldung:"; exec "$SELF_DST"
@@ -38,6 +44,7 @@ uninstall_self() {
   [ "$(id -u)" = 0 ] || { echo "Bitte als root ausführen." >&2; exit 2; }
   if have systemctl; then systemctl disable --now homeatlas-report.timer 2>/dev/null; fi
   rm -f /etc/systemd/system/homeatlas-report.service /etc/systemd/system/homeatlas-report.timer /etc/cron.d/homeatlas-report "$CONF" "$SELF_DST"
+  rm -rf "$CACHE"
   have systemctl && systemctl daemon-reload
   echo "Entfernt."; exit 0
 }
@@ -46,11 +53,14 @@ case "$1" in
   --install) shift; install_self "$@" ;;
   --uninstall) uninstall_self ;;
   --dry-run) DRY=1 ;;
+  --full) FULL=1 ;;
 esac
 
 # shellcheck disable=SC1090
 [ -r "$CONF" ] && . "$CONF"
-URL="${HOMEATLAS_URL:-$URL}"; TOKEN="${HOMEATLAS_TOKEN:-$TOKEN}"; INTERVAL_H="${INTERVAL_H:-24}"
+URL="${HOMEATLAS_URL:-$URL}"; TOKEN="${HOMEATLAS_TOKEN:-$TOKEN}"
+[ -z "$INTERVAL_MIN" ] && INTERVAL_MIN=$(( ${INTERVAL_H:-24} * 60 ))      # Konfiguration eines älteren Melders: nur Stunden
+PKG_H="${PKG_H:-24}"
 if [ -z "$DRY" ] && { [ -z "$URL" ] || [ -z "$TOKEN" ]; }; then
   echo "Konfiguration fehlt: $CONF mit URL und TOKEN, oder --install aufrufen." >&2; exit 2
 fi
@@ -62,9 +72,24 @@ OS="$( (. /etc/os-release 2>/dev/null; printf '%s' "${PRETTY_NAME:-$NAME}") )"
 KERNEL="$(uname -r)"
 IPS="$( (ip -o -4 addr show scope global 2>/dev/null || true) | awk '$2 !~ /^(docker|veth|br-|virbr|lo|cni|flannel|tailscale|wg|tun|tap|fwbr|fwpr|fwln)/ {split($4,a,"/"); printf "%s\"%s\"", (n++?",":""), a[1]}')"
 
-# ---- Updates
-MGR=""; PKGS=""; TOTAL=""; SEC=""; UERR=""; REBOOT=false
-if have apt-get; then
+# ---- Updates: nur neu prüfen, wenn der gemerkte Stand älter als PKG_H Stunden ist (oder --full, --dry-run)
+MGR=""; PKGS=""; TOTAL=""; SEC=""; UERR=""; REBOOT=false; CHECKED=""
+NOW="$(date +%s)"
+if [ -z "$FULL" ] && [ -z "$DRY" ] && [ -r "$CACHE/updates" ] && [ -r "$CACHE/packages" ]; then
+  IFS='|' read -r CHECKED MGR TOTAL SEC REBOOT UERR < "$CACHE/updates" || true
+  case "$CHECKED" in ''|*[!0-9]*) CHECKED="" ;; esac
+  if [ -n "$CHECKED" ] && [ $((NOW - CHECKED)) -lt $((PKG_H * 3600)) ] && [ "$NOW" -ge "$CHECKED" ]; then
+    PKGS="$(cat "$CACHE/packages")"
+  else
+    CHECKED=""
+  fi
+fi
+if [ -n "$CHECKED" ]; then
+  # Der Neustart-Hinweis kostet nichts und soll nicht bis zur nächsten Paketprüfung warten
+  # (und nach dem Neustart sofort verschwinden). dnf hat dafür keine Datei, dort gilt der gemerkte Stand.
+  case "$MGR" in apt|zypper) REBOOT=false; { [ -f /var/run/reboot-required ] || [ -f /run/reboot-needed ]; } && REBOOT=true ;; esac
+elif have apt-get; then
+  MGR=""; PKGS=""; TOTAL=""; SEC=""; UERR=""; REBOOT=false
   MGR="apt"
   [ "$REFRESH" = 1 ] && apt-get update -qq >/dev/null 2>&1
   OUT="$(apt-get -s -o Debug::NoLocking=true dist-upgrade 2>/dev/null | grep '^Inst ')" || true
@@ -103,6 +128,12 @@ elif have checkupdates; then
 else
   UERR="kein unterstützter Paketmanager gefunden"
 fi
+if [ -z "$CHECKED" ]; then
+  CHECKED="$NOW"
+  if [ -z "$DRY" ] && mkdir -p "$CACHE" 2>/dev/null; then
+    printf '%s' "$PKGS" > "$CACHE/packages" && printf '%s|%s|%s|%s|%s|%s\n' "$CHECKED" "$MGR" "$TOTAL" "$SEC" "$REBOOT" "$(printf '%s' "$UERR" | tr -d '|\n')" > "$CACHE/updates"
+  fi
+fi
 
 # ---- Platten, Last, Speicher, Dienste
 DISKS="$(df -P -k 2>/dev/null | awk 'NR>1 && $1 !~ /^(tmpfs|devtmpfs|overlay|squashfs|udev|none|shm|efivarfs|run)$/ && $1 ~ /^\// && $2>0 && !seen[$1]++ {
@@ -120,14 +151,16 @@ if have systemctl; then
   UNITS="$(systemctl --failed --no-legend --plain 2>/dev/null | awk 'NF {printf "%s\"%s\"", (n++?",":""), $1}')"
 fi
 
-JSON="$(printf '{"host":"%s","ips":[%s],"os":"%s","kernel":"%s","agent":"%s","interval_h":%s,"now":%s,"updates":{"manager":"%s","total":%s,"security":%s,"reboot":%s,"error":"%s","packages":[%s]},"disks":[%s],"failed_units":[%s],"load":{"pct":%s},"mem_pct":%s,"uptime_h":%s}' \
-  "$(esc "$HOST")" "$IPS" "$(esc "$OS")" "$(esc "$KERNEL")" "$VERSION" "$INTERVAL_H" "$(date +%s)" \
-  "$MGR" "${TOTAL:-null}" "${SEC:-null}" "$REBOOT" "$(esc "$UERR")" "$PKGS" "$DISKS" "$UNITS" "${LOAD:-null}" "${MEM:-null}" "${UPH:-null}")"
+JSON="$(printf '{"host":"%s","ips":[%s],"os":"%s","kernel":"%s","agent":"%s","interval_min":%s,"now":%s,"updates":{"manager":"%s","total":%s,"security":%s,"reboot":%s,"error":"%s","checked":%s,"packages":[%s]},"disks":[%s],"failed_units":[%s],"load":{"pct":%s},"mem_pct":%s,"uptime_h":%s}' \
+  "$(esc "$HOST")" "$IPS" "$(esc "$OS")" "$(esc "$KERNEL")" "$VERSION" "$INTERVAL_MIN" "$NOW" \
+  "$MGR" "${TOTAL:-null}" "${SEC:-null}" "$REBOOT" "$(esc "$UERR")" "$CHECKED" "$PKGS" "$DISKS" "$UNITS" "${LOAD:-null}" "${MEM:-null}" "${UPH:-null}")"
 
 if [ -n "$DRY" ]; then printf '%s\n' "$JSON"; exit 0; fi
 
+# Bei kurzem Abstand lohnt langes Wiederholen nicht: die nächste Meldung kommt ohnehin gleich
+if [ "$INTERVAL_MIN" -lt 60 ]; then TRIES=2; WAIT=10; else TRIES=3; WAIT=20; fi
 n=0
-while [ $n -lt 3 ]; do
+while [ $n -lt $TRIES ]; do
   if have curl; then
     RES="$(printf '%s' "$JSON" | curl -fsS -m 30 -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data-binary @- "$URL/api/report" 2>&1)" && { echo "$RES"; exit 0; }
   elif have wget; then
@@ -135,7 +168,7 @@ while [ $n -lt 3 ]; do
   else
     echo "Weder curl noch wget gefunden." >&2; exit 1
   fi
-  n=$((n + 1)); sleep $((n * 20))
+  n=$((n + 1)); [ $n -lt $TRIES ] && sleep $((n * WAIT))
 done
 echo "Senden an $URL fehlgeschlagen: $RES" >&2
 exit 1

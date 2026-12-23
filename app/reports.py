@@ -49,9 +49,13 @@ def normalize(d, now):
         skew = None
     return {"host": host, "ips": [_s(i, 45) for i in (d.get("ips") or [])[:20] if i], "os": _s(d.get("os")), "kernel": _s(d.get("kernel"), 80),
             "agent": _s(d.get("agent"), 40), "interval_h": _int(d.get("interval_h"), 1, 24 * 14) or 24,
+            # Abstand der Meldungen in Minuten; ältere Melder schicken nur Stunden
+            "interval_min": _int(d.get("interval_min"), 1, 60 * 24 * 14) or (_int(d.get("interval_h"), 1, 24 * 14) or 24) * 60,
             "updates": {"total": _int(up.get("total")) if up.get("total") is not None else (len(pkgs) if pkgs else None),
                         "security": _int(up.get("security")) if up.get("security") is not None else None,
                         "reboot": bool(up.get("reboot")), "manager": _s(up.get("manager"), 30), "error": _s(up.get("error"), 200),
+                        # wann der Melder die Paketliste zuletzt geprüft hat (er meldet öfter, als er Pakete prüft)
+                        "checked": _int(up.get("checked"), 0, int(now) + 86400),
                         "packages": pkgs},
             "disks": disks, "failed_units": [_s(u, 100) for u in (d.get("failed_units") or [])[:40] if u],
             "load": _int((d.get("load") or {}).get("pct"), 0, 10000) if isinstance(d.get("load"), dict) else None,
@@ -73,9 +77,16 @@ def find_device(rep, device_id=None):
 def summary(rep, received):
     u = rep["updates"]
     return {"received": received, "os": rep["os"], "kernel": rep["kernel"], "agent": rep["agent"], "interval_h": rep["interval_h"],
+            "interval_min": rep["interval_min"], "updates_checked": u.get("checked"),
             "updates": u["total"], "security": u["security"], "reboot": u["reboot"], "manager": u["manager"], "update_error": u["error"],
             "disks": rep["disks"], "failed_units": rep["failed_units"], "load": rep["load"], "mem_pct": rep["mem_pct"],
             "uptime_h": rep["uptime_h"], "skew": rep["skew"]}
+
+
+def stale_after(r):
+    """Sekunden, nach denen ein Melder als stumm gilt: zwei ausgelassene Meldungen plus Luft (10 Minuten bis eine Stunde)."""
+    step = (r.get("interval_min") or (r.get("interval_h") or 24) * 60) * 60
+    return 2 * step + max(600, min(3600, step))
 
 
 def problems(r, now):
@@ -83,8 +94,7 @@ def problems(r, now):
     if not r:
         return []
     out = []
-    late = now - (r.get("received") or 0) > (2 * (r.get("interval_h") or 24) + 1) * 3600
-    if late:
+    if now - (r.get("received") or 0) > stale_after(r):
         return [("stale", "bad", "meldet sich nicht mehr")]
     if r.get("security"):
         out.append(("security", "bad", f"{r['security']} Sicherheitsupdate{'s' if r['security'] != 1 else ''} offen"))
