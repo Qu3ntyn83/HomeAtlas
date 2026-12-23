@@ -15,6 +15,8 @@ from . import db
 
 router = APIRouter()
 SKEW_MAX = 120
+LOG_KEEP = 86400                # so lange steht ein Logtreffer als Hinweis im Patchstand
+LOG_QUIET = 3600                # frühestens nach dieser Zeit meldet dasselbe Muster erneut
 # Ab Werk; einstellbar unter Patchstand → Schwellwerte (Einstellungen th_*) und je Gerät (meta.thresholds). 0 = Prüfung aus.
 TH = {"disk_warn": 85, "disk_bad": 92, "temp_warn": 80, "temp_bad": 95, "dtemp_warn": 55, "dtemp_bad": 65, "wear_warn": 90, "mem_warn": 0, "load_warn": 0}
 MAX_PKGS = 200
@@ -105,7 +107,11 @@ def normalize(d, now):
             "mem_pct": _int(d.get("mem_pct"), 0, 100), "uptime_h": _int(d.get("uptime_h")), "skew": skew,
             "health": _health(d.get("health")), "hw": _hw(d.get("hw")),
             # was der Melder laut eigener Konfiguration auf Zuruf ausführen darf
-            "can": {k: bool((d.get("can") or {}).get(k)) for k in ("update", "reboot")} if isinstance(d.get("can"), dict) else {}}
+            "can": {k: bool((d.get("can") or {}).get(k)) for k in ("update", "reboot")} if isinstance(d.get("can"), dict) else {},
+            "procs": [{"name": _s(x.get("name"), 80), "kind": "unit" if x.get("kind") == "unit" else "proc", "ok": x.get("ok") if isinstance(x.get("ok"), bool) else None}
+                      for x in (d.get("procs") or [])[:60] if isinstance(x, dict) and x.get("name")],
+            "logs": [{"name": _s(x.get("name"), 80), "count": _int(x.get("count"), 1, 10 ** 6) or 1, "last": _s(x.get("last"), 200)}
+                     for x in (d.get("logs") or [])[:40] if isinstance(x, dict) and x.get("name")]}
 
 
 def find_device(rep, device_id=None):
@@ -126,7 +132,7 @@ def summary(rep, received):
             "interval_min": rep["interval_min"], "updates_checked": u.get("checked"),
             "updates": u["total"], "security": u["security"], "reboot": u["reboot"], "manager": u["manager"], "update_error": u["error"],
             "disks": rep["disks"], "failed_units": rep["failed_units"], "load": rep["load"], "mem_pct": rep["mem_pct"],
-            "uptime_h": rep["uptime_h"], "skew": rep["skew"], "health": rep.get("health") or {}, "can": rep.get("can") or {}}
+            "uptime_h": rep["uptime_h"], "skew": rep["skew"], "health": rep.get("health") or {}, "can": rep.get("can") or {}, "procs": rep.get("procs") or [], "logs": []}
 
 
 def stale_after(r):
@@ -167,6 +173,12 @@ def problems(r, now, th=None):
     if r.get("failed_units"):
         n = len(r["failed_units"])
         out.append(("units", "bad", f"{n} Dienst{'e' if n != 1 else ''} fehlgeschlagen: " + ", ".join(r["failed_units"][:3]) + (" …" if n > 3 else "")))
+    for x in r.get("procs") or []:
+        if x.get("ok") is False:
+            out.append(("proc:" + x["name"], "bad", f"{'Dienst' if x.get('kind') == 'unit' else 'Prozess'} {x['name']} läuft nicht"))
+    for x in r.get("logs") or []:
+        if now - (x.get("at") or 0) < LOG_KEEP:
+            out.append(("log:" + x["name"], "warn", f"Log „{x['name']}“: {x['count']} Treffer" + (f", zuletzt: {x['last']}" if x.get("last") else "")))
     h = r.get("health") or {}
     for x in h.get("smart") or []:
         label = f"Platte {x['dev']}" + (f" ({x['model']})" if x.get("model") else "")
@@ -190,6 +202,25 @@ def problems(r, now, th=None):
     if r.get("skew") is not None and abs(r["skew"]) > SKEW_MAX:
         out.append(("skew", "warn", f"Uhr weicht um {abs(r['skew'])} s ab"))
     return out
+
+
+def _logs(dev, meta, hits, prev, now):
+    """Logtreffer sind Ereignisse: sie stehen 24 Stunden im Zustand (Treffer aufsummiert) und gehen sofort als Nachricht raus,
+    je Muster höchstens einmal je Stunde."""
+    from . import alarm, monitor
+    keep = {x["name"]: dict(x) for x in prev if now - (x.get("at") or 0) < LOG_KEEP}
+    told = {k: t for k, t in (meta.get("log_told") or {}).items() if now - t < LOG_QUIET}
+    for h in hits:
+        old = keep.get(h["name"])
+        keep[h["name"]] = {"name": h["name"], "count": h["count"] + (old["count"] if old else 0), "last": h["last"], "at": now}
+        if h["name"] not in told and not alarm.in_maintenance(dev, now):
+            told[h["name"]] = now
+            monitor.queue(f"📜 {dev['name']}: Log „{h['name']}“ {h['count']} Treffer" + (f" – {h['last']}" if h["last"] else ""), monitor.area_of(dev), "down")
+    meta["report"]["logs"] = list(keep.values())[:40]
+    meta["log_told"] = told
+    if not told:
+        meta.pop("log_told")
+    return meta
 
 
 def _tell(dev, meta, now, counted=False):
@@ -230,7 +261,9 @@ def store(rep, device_id=None):
         return {"ok": True, "matched": False,
                 "hint": "Kein Gerät mit dieser Adresse oder diesem Namen. In HomeAtlas unter Patchstand zuordnen oder das Gerät anlegen."}
     meta = dict(dev.get("meta") or {})
+    prev_logs = ((meta.get("report") or {}).get("logs")) or []
     meta["report"] = summary(rep, now)
+    meta = _logs(dev, meta, rep.get("logs") or [], prev_logs, now)
     if rep.get("hw"):
         meta["inventory"] = {**rep["hw"], "seen": now}
     patch = {"meta": _tell(dev, meta, now, counted=True)}

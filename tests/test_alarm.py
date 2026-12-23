@@ -78,3 +78,21 @@ class AlarmTests(unittest.TestCase):
         self.assertNotIn("report_ack", db.one("SELECT meta FROM devices WHERE id=?", (self.host,))["meta"])
         self.report(95)
         self.assertEqual(reports.patchstate()["rows"][0]["level"], "bad")
+
+    def test_processes_and_log_hits(self):
+        self.report(50, procs=[{"name": "nginx", "kind": "proc", "ok": False}, {"name": "docker.service", "kind": "unit", "ok": True}],
+                    logs=[{"name": "Kernel: Speichermangel", "count": 2, "last": "Out of memory: Killed process 123 (java)"}])
+        self.assertEqual(len(self.sent), 1)                    # der Logtreffer geht sofort raus, der Prozess wartet auf die Bestätigung
+        self.assertIn("Speichermangel", self.sent[0])
+        self.report(50, procs=[{"name": "nginx", "kind": "proc", "ok": False}], logs=[{"name": "Kernel: Speichermangel", "count": 3, "last": "x"}])
+        self.assertEqual(len(self.sent), 2)                    # zweite Meldung: Prozess bestätigt; dasselbe Logmuster schweigt eine Stunde
+        self.assertIn("Prozess nginx läuft nicht", self.sent[1])
+        r = db.one("SELECT meta FROM devices WHERE id=?", (self.host,))["meta"]["report"]
+        self.assertEqual((r["logs"][0]["count"], r["logs"][0]["last"]), (5, "x"))                 # Treffer summieren sich
+        keys = {k: lvl for k, lvl, _ in reports.problems(r, db.now())}
+        self.assertEqual(keys, {"proc:nginx": "bad", "log:Kernel: Speichermangel": "warn"})
+        self.report(50)                                        # ohne neue Treffer bleibt der Hinweis einen Tag stehen
+        r = db.one("SELECT meta FROM devices WHERE id=?", (self.host,))["meta"]["report"]
+        self.assertIn("log:Kernel: Speichermangel", [k for k, _, _ in reports.problems(r, db.now())])
+        self.assertEqual([k for k, _, _ in reports.problems(r, db.now() + 90000) if k != "stale"], [])
+

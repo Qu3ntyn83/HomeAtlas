@@ -288,6 +288,23 @@ Die Grenzen für Platte, Arbeitsspeicher, Last, Temperaturen und SSD-Verschleiß
 
 Als Problem gelten: Sicherheitsupdates, ausstehender Neustart, Platte ab 85 % (ab 92 % dringend), fehlgeschlagene Dienste, SMART-Fehler, defekte Sektoren, ein Pool oder RAID, der nicht in Ordnung ist, zu warme Platten, eine um mehr als zwei Minuten falsche Uhr und eine Meldung, die länger als das Doppelte des Abstands ausbleibt. Für jedes neu aufgetretene Problem geht einmal eine Benachrichtigung raus.
 
+### Prozesse und Logs
+
+Der Linux-Melder prüft auf Wunsch, ob bestimmte Prozesse und Dienste laufen, und sucht in Logs nach Mustern.
+
+```
+# /etc/homeatlas-report.conf
+WATCH_PROCS="nginx postgres"          # Prozessnamen, exakt wie in ps
+WATCH_UNITS="docker.service"          # systemd-Dienste
+LOG_KERNEL=1                          # Kernel-Log auf Speichermangel und Plattenfehler prüfen (Standard)
+
+# /etc/homeatlas-report.logs  –  Name|Quelle|Regex, Quelle ist "journal" oder eine Datei
+Anmeldung fehlgeschlagen|journal|Failed password for
+Backup-Fehler|/var/log/backup.log|ERROR|FATAL
+```
+
+Ein Prozess, der nicht läuft, ist ein Problem wie eine volle Platte. Logtreffer sind Ereignisse: Gemeldet wird, was seit der letzten Meldung neu dazukam, sofort und je Muster höchstens einmal je Stunde; im Patchstand steht der Treffer einen Tag. Die Logs selbst bleiben auf dem Rechner, HomeAtlas bekommt nur die Zahl der Treffer und die letzte Zeile.
+
 ### Switchports
 
 Die SNMP-Anbindung liest bei jedem Abgleich (Standard alle 15 Minuten) die Zähler der Ports und rechnet daraus Durchsatz, Auslastung und neue Übertragungsfehler. Im Gerätepanel des Switches stehen sie unter „Ports“, dazu das PoE-Budget, wenn der Switch es meldet.
