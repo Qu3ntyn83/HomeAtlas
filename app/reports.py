@@ -14,11 +14,9 @@ from fastapi import APIRouter, Body, HTTPException
 from . import db
 
 router = APIRouter()
-DISK_WARN, DISK_BAD = 85, 92
 SKEW_MAX = 120
-TEMP_WARN, TEMP_BAD = 80, 95                    # wärmster Fühler im Rechner (meist CPU)
-DTEMP_WARN, DTEMP_BAD = 55, 65                  # Platte
-WEAR_WARN = 90                                  # SSD: verbrauchte Lebensdauer in Prozent
+# Ab Werk; einstellbar unter Patchstand → Schwellwerte (Einstellungen th_*) und je Gerät (meta.thresholds). 0 = Prüfung aus.
+TH = {"disk_warn": 85, "disk_bad": 92, "temp_warn": 80, "temp_bad": 95, "dtemp_warn": 55, "dtemp_bad": 65, "wear_warn": 90, "mem_warn": 0, "load_warn": 0}
 MAX_PKGS = 200
 
 
@@ -31,6 +29,19 @@ def _int(v, lo=0, hi=10 ** 9):
 
 def _s(v, n=120):
     return str(v or "").strip()[:n]
+
+
+def thresholds(meta=None, settings=None):
+    """Geltende Schwellwerte: ab Werk, überschrieben von den Einstellungen, überschrieben vom Gerät."""
+    st = settings if settings is not None else db.settings()
+    own = (meta or {}).get("thresholds") or {}
+    out = {}
+    for k, d in TH.items():
+        v = _int(own.get(k), 0, 10000) if own.get(k) not in (None, "") else None
+        if v is None:
+            v = _int(st.get("th_" + k), 0, 10000)
+        out[k] = d if v is None else v
+    return out
 
 
 def _opt(v, lo=0, hi=10 ** 9):
@@ -122,11 +133,17 @@ def stale_after(r):
     return 2 * step + max(600, min(3600, step))
 
 
-def problems(r, now):
-    """[(schlüssel, stufe, text)] aus einer Kurzfassung. stufe: 'bad' oder 'warn'."""
+def problems(r, now, th=None):
+    """[(schlüssel, stufe, text)] aus einer Kurzfassung. stufe: 'bad' oder 'warn'. th: Schwellwerte des Geräts."""
     if not r:
         return []
+    th = th or thresholds()
     out = []
+
+    def over(v, warn, bad=0):
+        """'bad', 'warn' oder None. Eine Schwelle von 0 ist abgeschaltet."""
+        v = v or 0
+        return "bad" if bad and v >= bad else "warn" if warn and v >= warn else None
     if now - (r.get("received") or 0) > stale_after(r):
         return [("stale", "bad", "meldet sich nicht mehr")]
     if r.get("security"):
@@ -138,8 +155,13 @@ def problems(r, now):
     if r.get("reboot"):
         out.append(("reboot", "warn", "Neustart steht aus"))
     for d in r.get("disks") or []:
-        if d["used_pct"] >= DISK_WARN:
-            out.append(("disk:" + d["mount"], "bad" if d["used_pct"] >= DISK_BAD else "warn", f"{d['mount']} zu {d['used_pct']} % voll"))
+        lvl = over(d["used_pct"], th["disk_warn"], th["disk_bad"])
+        if lvl:
+            out.append(("disk:" + d["mount"], lvl, f"{d['mount']} zu {d['used_pct']} % voll"))
+    if over(r.get("mem_pct"), th["mem_warn"]):
+        out.append(("mem", "warn", f"Arbeitsspeicher zu {r['mem_pct']} % belegt"))
+    if over(r.get("load"), th["load_warn"]):
+        out.append(("load", "warn", f"Last bei {r['load']} %"))
     if r.get("failed_units"):
         n = len(r["failed_units"])
         out.append(("units", "bad", f"{n} Dienst{'e' if n != 1 else ''} fehlgeschlagen: " + ", ".join(r["failed_units"][:3]) + (" …" if n > 3 else "")))
@@ -151,16 +173,18 @@ def problems(r, now):
         elif (x.get("realloc") or 0) > 0 or (x.get("pending") or 0) > 0 or (x.get("media") or 0) > 0:
             n = (x.get("realloc") or 0) + (x.get("pending") or 0) + (x.get("media") or 0)
             out.append(("smartwarn:" + x["dev"], "warn", f"{label}: {n} defekte oder unsichere Sektoren"))
-        if (x.get("wear") or 0) >= WEAR_WARN:
+        if over(x.get("wear"), th["wear_warn"]):
             out.append(("wear:" + x["dev"], "warn", f"{label}: Lebensdauer zu {x['wear']} % verbraucht"))
-        if (x.get("temp") or 0) >= DTEMP_WARN:
-            out.append(("dtemp:" + x["dev"], "bad" if x["temp"] >= DTEMP_BAD else "warn", f"{label} ist {x['temp']} °C warm"))
+        lvl = over(x.get("temp"), th["dtemp_warn"], th["dtemp_bad"])
+        if lvl:
+            out.append(("dtemp:" + x["dev"], lvl, f"{label} ist {x['temp']} °C warm"))
     for p in h.get("pools") or []:
         if p.get("state") and p["state"] != "ONLINE":
             what = "ZFS-Pool" if p.get("kind") == "zfs" else "RAID"
             out.append(("pool:" + p["name"], "bad", f"{what} {p['name']} ist nicht in Ordnung ({p['state'].lower()})"))
-    if (h.get("temp") or 0) >= TEMP_WARN:
-        out.append(("temp", "bad" if h["temp"] >= TEMP_BAD else "warn", f"Temperatur {h['temp']} °C"))
+    lvl = over(h.get("temp"), th["temp_warn"], th["temp_bad"])
+    if lvl:
+        out.append(("temp", lvl, f"Temperatur {h['temp']} °C"))
     if r.get("skew") is not None and abs(r["skew"]) > SKEW_MAX:
         out.append(("skew", "warn", f"Uhr weicht um {abs(r['skew'])} s ab"))
     return out
@@ -170,7 +194,7 @@ def _tell(dev, meta, now):
     """Neu aufgetretene Probleme einmal melden; verschwundene wieder freigeben."""
     from . import monitor
     r = meta.get("report") or {}
-    cur = {k: t for k, lvl, t in problems(r, now) if lvl == "bad" or k in ("reboot",)}
+    cur = {k: t for k, lvl, t in problems(r, now, thresholds(meta)) if lvl == "bad" or k in ("reboot",)}
     told = set(meta.get("report_told") or [])
     for k in cur.keys() - told:
         monitor.queue(f"🩺 {dev['name']}: {cur[k]}", monitor.area_of(dev), "down")
@@ -205,7 +229,7 @@ def store(rep, device_id=None):
     db.update("devices", dev["id"], patch)
     from . import metrics
     metrics.record(dev["id"], rep, now)
-    return {"ok": True, "matched": True, "device": dev["name"], "problems": [t for _, _, t in problems(meta["report"], now)]}
+    return {"ok": True, "matched": True, "device": dev["name"], "problems": [t for _, _, t in problems(meta["report"], now, thresholds(meta))]}
 
 
 def tick():
@@ -227,6 +251,22 @@ def post_report(data: dict = Body(...)):
     return store(normalize(data, db.now()), dev_id)
 
 
+@router.put("/api/devices/{device_id}/thresholds")
+def put_thresholds(device_id: int, data: dict = Body(...)):
+    """Eigene Schwellwerte eines Geräts. Ein leeres Feld gilt wieder der allgemeine Wert."""
+    dev = db.one("SELECT * FROM devices WHERE id=?", (device_id,))
+    if not dev:
+        raise HTTPException(404, "Gerät nicht gefunden")
+    own = {k: _int(data[k], 0, 10000) for k in TH if data.get(k) not in (None, "") and _int(data[k], 0, 10000) is not None}
+    meta = dict(dev.get("meta") or {})
+    if own:
+        meta["thresholds"] = own
+    else:
+        meta.pop("thresholds", None)
+    db.update("devices", device_id, {"meta": _tell(dev, meta, db.now()) if meta.get("report") else meta})
+    return {"ok": True, "thresholds": thresholds(meta)}
+
+
 EXPECT = {"hypervisor", "server", "vm", "lxc", "workstation", "client", "nas"}       # hier lohnt ein Melder
 
 
@@ -235,7 +275,7 @@ def patchstate():
     """Eine Zeile je Gerät mit bekanntem Stand, dazu Geräte ohne Stand und Melder ohne Gerät."""
     from . import sources, types, updates
     now = db.now()
-    rows, unknown = [], []
+    rows, unknown, st = [], [], db.settings()
     for d in db.q("SELECT id, name, type, os, ip, status, parent_id, meta FROM devices ORDER BY name COLLATE NOCASE"):
         meta = d.get("meta") or {}
         rep, fw = meta.get("report"), updates.pending(d)
@@ -243,7 +283,7 @@ def patchstate():
             if types.base(d["type"]) in EXPECT:
                 unknown.append({"id": d["id"], "name": d["name"], "type": d["type"], "ip": d["ip"]})
             continue
-        probs = [{"key": k, "level": lvl, "text": t} for k, lvl, t in problems(rep, now) + sources.eol_problems(meta)]
+        probs = [{"key": k, "level": lvl, "text": t} for k, lvl, t in problems(rep, now, thresholds(meta, st)) + sources.eol_problems(meta)]
         probs += [{"key": "fw:" + u["key"], "level": "warn",
                    "text": f"{u.get('title') or 'Update'}: " + (f"{u.get('installed') or '?'} → {u['latest']}" if u.get("latest") else f"{u.get('count') or ''} Pakete".strip())}
                   for u in fw]

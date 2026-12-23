@@ -57,7 +57,7 @@ def t_get_device(a):
             "checks": [{"name": c["name"], "kind": c["kind"], "status": c["status"], "last_error": c.get("last_error")}
                        for c in monitor.light() if c.get("device_id") == d["id"]],
             "services": [{"name": s["name"], "host": s["host"], "url": s["url"]} for s in services.light() if s.get("device_id") == d["id"]],
-            "host_report": meta.get("report"), "problems": [t for _, _, t in reports.problems(meta.get("report"), db.now())],
+            "host_report": meta.get("report"), "problems": [t for _, _, t in reports.problems(meta.get("report"), db.now(), reports.thresholds(meta))],
             "pending_firmware": [{"title": u.get("title"), "installed": u.get("installed"), "latest": u.get("latest")} for u in updates.pending(d)]}
 
 

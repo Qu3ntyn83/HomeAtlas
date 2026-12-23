@@ -243,3 +243,22 @@ def test_geraet_zeigt_verlauf_und_wechselt_den_zeitraum(ui, lab):
     page.click('#panel button[data-act="mxRange"][data-r="7d"]')
     page.wait_for_function("document.querySelector('#panel button[data-r=\"7d\"]').getAttribute('aria-pressed') === 'true'")
     page.wait_for_function("!document.querySelector('#mx').textContent.includes('Lade')")
+
+
+def test_schwellwerte_allgemein_und_je_geraet(ui, lab):
+    ui.app.api.post("/api/report", json={"host": "host", "device_id": lab["Host"], "interval_min": 5, "mem_pct": 50,
+                                          "disks": [{"mount": "/", "used_pct": 60, "size_gb": 100}]})
+    page = ui.go("patch")
+    page.click('button[data-act="thEdit"]')
+    page.fill("#panel [name=mem_warn]", "40")
+    page.click("#panel button[type=submit]")
+    page.wait_for_function("HA.S.settings.th_mem_warn === '40'")
+    page.wait_for_function("document.querySelector('#main').textContent.includes('Arbeitsspeicher zu 50 % belegt')")
+    page.evaluate("HA.ACT.show({id: %d})" % lab["Host"])
+    page.click('#panel button[data-act="thEdit"]')
+    page.fill("#panel [name=disk_warn]", "55")
+    page.click("#panel button[type=submit]")
+    page.wait_for_function("id => ((HA.S.devices.find(d => d.id === id).meta || {}).thresholds || {}).disk_warn === 55", arg=lab["Host"])
+    page.wait_for_selector("#panel .lv.warn:has-text('60 % von 100 GB')")
+    ui.app.api.post("/api/settings/save", json={"th_mem_warn": "0"})
+    ui.app.api.put(f"/api/devices/{lab['Host']}/thresholds", json={})

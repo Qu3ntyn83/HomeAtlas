@@ -2,7 +2,7 @@
 import {ACT, ui} from './zustand.js';
 import {$, PAL, PASSIVE, S, STATUS, TYPEDEF, addrsOf, api, bt, cam, dev, dropRoomPos, esc, floorsSorted, kidsOf, load, main, multi, navDrawer, panel, render, run, shelfOf, toast, topOf, typeOpts, vlan, vtag, wlan} from './kern.js';
 import {applyCam, bulkBar, fitView, renderTopo, toggleMulti} from './topologie.js';
-import {closePanel, devOpts, deviceForm, linkForm, openForm, ppMap, ppN, ppSave, ppUsed, showDevice, showFloors, showLink, showRoom, vlanOpts} from './panel.js';
+import {thForm, closePanel, devOpts, deviceForm, linkForm, openForm, ppMap, ppN, ppSave, ppUsed, showDevice, showFloors, showLink, showRoom, vlanOpts} from './panel.js';
 import {fillNets, netFiltered, renderNets, staleList, vlanForm, wlanForm} from './racks-netze-funde.js';
 import {checkForm, monBody, monOpen} from './ueberwachung.js';
 import {SVC, TASKS, integForm, integPick, isLocal, patchPackages, publishForm, renderBackups, renderPatch, renderServices, renderTasks, svcForm, taskForm} from './dienste-patch-aufgaben.js';
@@ -31,6 +31,7 @@ Object.assign(ACT, {
   patchDrop: d => { if (confirm(`Meldungen von „${d.host}“ verwerfen? Meldet sich der Rechner wieder, erscheint er erneut.`)) run(async () => { await api('DELETE', '/api/reports/' + d.id); renderPatch(true); }, 'Verworfen'); },
   svcMode: d => { ui.svcMode = d.m; try { localStorage.setItem('homeatlas.svcmode', ui.svcMode); } catch (e) { /* gilt bis zum Neuladen */ } renderServices(true); },
   svcNew: () => svcForm({}),
+  thEdit: d => thForm(d.id ? dev(+d.id) : null),
   mxRange: d => { ui.mxRange = d.r; if (ui.sel) showDevice(ui.sel, true); },
   svcFromDev: d => run(async () => { const s = await api('GET', '/api/services/suggest/' + d.id); svcForm({name: s.name, url: s.url, icon: s.icon, device_id: +d.id}); }),
   svcCand: d => run(async () => { await api('POST', '/api/services/from-devices', {ids: [+d.id]}); await load(true); renderServices(true); }),

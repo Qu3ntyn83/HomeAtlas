@@ -9,6 +9,25 @@ function openPanel(html, mode) { panel.innerHTML = html; panel.hidden = false; u
 const closeBtn = '<button class="x" data-act="close" aria-label="Schließen">×</button>';
 function fact(k, v) { return v ? `<dt>${k}</dt><dd>${v}</dd>` : ''; }
 
+// ------------------------------------------------------------ Schwellwerte (allgemein in den Einstellungen, je Gerät in meta.thresholds)
+const TH0 = {disk_warn: 85, disk_bad: 92, temp_warn: 80, temp_bad: 95, dtemp_warn: 55, dtemp_bad: 65, wear_warn: 90, mem_warn: 0, load_warn: 0};
+const TH_FIELDS = [['disk', 'Platte belegt', '%'], ['mem', 'Arbeitsspeicher belegt', '%'], ['load', 'Last', '%'], ['temp', 'Temperatur im Rechner', '°C'], ['dtemp', 'Temperatur einer Platte', '°C'], ['wear', 'SSD-Lebensdauer verbraucht', '%']];
+const thGlobal = () => Object.fromEntries(Object.keys(TH0).map(k => [k, (S.settings || {})['th_' + k] != null && (S.settings || {})['th_' + k] !== '' ? +S.settings['th_' + k] : TH0[k]]));
+function thOf(d) { const g = thGlobal(), own = ((d || {}).meta || {}).thresholds || {}; return Object.fromEntries(Object.keys(g).map(k => [k, own[k] != null ? +own[k] : g[k]])); }
+const thLvl = (v, warn, bad) => bad && v >= bad ? 'bad' : warn && v >= warn ? 'warn' : '';
+function thForm(d) {
+  if (ro()) return;
+  const g = thGlobal(), own = d ? ((d.meta || {}).thresholds || {}) : g;
+  const fields = TH_FIELDS.map(([k, label, unit]) => { const one = !(k + '_bad' in TH0);
+    const f = s => [k + '_' + s, `${label}: ${s === 'warn' ? 'Hinweis' : 'dringend'} ab (${unit})`, 'number', d ? 'allgemein: ' + (g[k + '_' + s] || 'aus') : '0 = aus'];
+    return one ? f('warn') : [f('warn'), f('bad')]; });
+  openForm(d ? 'Schwellwerte für ' + esc(d.name) : 'Schwellwerte', fields, own, async v => {
+    if (d) { await api('PUT', `/api/devices/${d.id}/thresholds`, v); await load(true); showDevice(d.id); }
+    else { await api('POST', '/api/settings/save', Object.fromEntries(Object.entries(v).map(([k, x]) => ['th_' + k, x === '' || x == null ? TH0[k] : x]))); await load(true); hook.closePanel(); if (hook.renderPatch) hook.renderPatch(true); }
+  }, '', !!d);
+  $('form', panel).insertAdjacentHTML('afterbegin', `<p class="muted" style="margin-top:0;font-size:13px">${d ? 'Leere Felder übernehmen den allgemeinen Wert. 0 schaltet die Prüfung für dieses Gerät ab.' : 'Gilt für alle Rechner mit Melder. 0 schaltet eine Prüfung ab. Einzelne Geräte können im Gerätepanel abweichen.'}</p>`);
+}
+
 // ------------------------------------------------------------ Verlauf der Kennzahlen eines Geräts
 const MX = {};                                               // je Gerät und Zeitraum: {at, data}
 const mxName = k => k === 'load' ? ['Last', '%'] : k === 'mem' ? ['Arbeitsspeicher', '%'] : k === 'temp' ? ['Temperatur', '°C']
@@ -136,17 +155,17 @@ function showDevice(id, keep) {
   const ci = d.integration_id && (S.integrations || []).find(x => x.id === d.integration_id);
   if (!ro() && ci && ci.enabled && /^(1|true|on|yes)$/i.test(String((ci.config || {}).control || '')) && ((ci.kind === 'docker' && /^ctr\//.test(d.ext_id || '')) || (ci.kind === 'proxmox' && /^guest\//.test(d.ext_id || ''))))
     h += `<h3>Steuern</h3><div class="acts" style="margin-top:0">${d.status === 'online' ? `<button class="btn" data-act="ctl" data-id="${d.id}" data-a="restart">Neu starten</button><button class="btn" data-act="ctl" data-id="${d.id}" data-a="stop">${ci.kind === 'proxmox' ? 'Herunterfahren' : 'Stoppen'}</button>` : `<button class="btn" data-act="ctl" data-id="${d.id}" data-a="start">Starten</button>`}</div>`;
-  const rp = (d.meta || {}).report;
-  if (rp) h += `<h3>Zustand <span class="muted" style="font-weight:400;text-transform:none;letter-spacing:0">laut Melder, ${ago(rp.received)}</span></h3>` +
+  const rp = (d.meta || {}).report, th = thOf(d);
+  if (rp) h += `<h3 class="mxh">Zustand <span class="muted" style="font-weight:400;text-transform:none;letter-spacing:0">laut Melder, ${ago(rp.received)}</span>${ro() ? '' : `<span class="seg"><button class="btn sm" data-act="thEdit" data-id="${id}">Schwellwerte${(d.meta || {}).thresholds ? ' ●' : ''}</button></span>`}</h3>` +
     `<div class="rowl"><span>Updates</span><b style="margin-left:auto" class="lv ${rp.security ? 'bad' : rp.updates ? 'warn' : 'ok'}">${rp.updates == null ? 'unbekannt' : rp.updates ? rp.updates + (rp.security ? ` (${rp.security} Sicherheit)` : '') : 'aktuell'}</b></div>` +
     (rp.reboot ? '<div class="rowl"><span>Neustart</span><b style="margin-left:auto" class="lv warn">steht aus</b></div>' : '') +
-    (rp.disks || []).map(k => `<div class="rowl"><span class="mono">${esc(k.mount)}</span><span style="margin-left:auto" class="lv ${k.used_pct >= 92 ? 'bad' : k.used_pct >= 85 ? 'warn' : ''}">${k.used_pct} % von ${k.size_gb} GB</span></div>`).join('') +
+    (rp.disks || []).map(k => `<div class="rowl"><span class="mono">${esc(k.mount)}</span><span style="margin-left:auto" class="lv ${thLvl(k.used_pct, th.disk_warn, th.disk_bad)}">${k.used_pct} % von ${k.size_gb} GB</span></div>`).join('') +
     ((rp.failed_units || []).length ? `<div class="rowl"><span>Fehlgeschlagene Dienste</span><span style="margin-left:auto" class="lv bad">${esc(rp.failed_units.join(', '))}</span></div>` : '') +
     (((rp.health || {}).pools || []).map(p => `<div class="rowl"><span>${p.kind === 'zfs' ? 'ZFS-Pool' : 'RAID'} <span class="mono">${esc(p.name)}</span></span><b style="margin-left:auto" class="lv ${p.state === 'ONLINE' ? 'ok' : 'bad'}">${p.state === 'ONLINE' ? 'in Ordnung' : esc(p.state.toLowerCase())}</b></div>`).join('')) +
-    (((rp.health || {}).smart || []).map(x => { const bad = x.ok === false, warn = (x.realloc || 0) + (x.pending || 0) + (x.media || 0) > 0 || (x.wear || 0) >= 90 || (x.temp || 0) >= 55;
+    (((rp.health || {}).smart || []).map(x => { const bad = x.ok === false, warn = (x.realloc || 0) + (x.pending || 0) + (x.media || 0) > 0 || !!thLvl(x.wear || 0, th.wear_warn) || !!thLvl(x.temp || 0, th.dtemp_warn, th.dtemp_bad);
       return `<div class="rowl" style="flex-wrap:wrap"><span>Platte <span class="mono">${esc(x.dev)}</span></span><span class="muted" style="font-size:12px">${esc(x.model || '')}</span>` +
         `<span style="margin-left:auto" class="lv ${bad ? 'bad' : warn ? 'warn' : 'ok'}">${[x.temp != null ? x.temp + ' °C' : '', x.wear != null ? x.wear + ' % verbraucht' : '', (x.realloc || 0) + (x.pending || 0) + (x.media || 0) > 0 ? ((x.realloc || 0) + (x.pending || 0) + (x.media || 0)) + ' defekte Sektoren' : '', bad ? 'SMART-Fehler' : x.ok === true ? 'SMART in Ordnung' : ''].filter(Boolean).join(' · ')}</span></div>`; }).join('')) +
-    ((rp.health || {}).temp != null ? `<div class="rowl"><span>Temperatur</span><span style="margin-left:auto" class="lv ${rp.health.temp >= 95 ? 'bad' : rp.health.temp >= 80 ? 'warn' : ''}">${rp.health.temp} °C</span></div>` : '') +
+    ((rp.health || {}).temp != null ? `<div class="rowl"><span>Temperatur</span><span style="margin-left:auto" class="lv ${thLvl(rp.health.temp, th.temp_warn, th.temp_bad)}">${rp.health.temp} °C</span></div>` : '') +
     `<div class="rowl"><span class="muted">${esc([rp.os, rp.kernel].filter(Boolean).join(' · '))}</span></div>`;
   const hw = (d.meta || {}).inventory;
   if (hw) h += '<h3>Inventar <span class="muted" style="font-weight:400;text-transform:none;letter-spacing:0">laut Melder</span></h3><dl class="facts">' +
@@ -359,4 +378,4 @@ function showBundle(ids) {
 
 Object.assign(hook, {closePanel, ppRefs, showBundle, showDevice, showLink, showRoom});
 
-export {closeBtn, closePanel, devOpts, deviceForm, linkForm, openForm, openPanel, ppMap, ppN, ppSave, ppTitle, ppUsed, showDevice, showFloors, showLink, showRoom, vlanOpts};
+export {thForm, thLvl, thOf, closeBtn, closePanel, devOpts, deviceForm, linkForm, openForm, openPanel, ppMap, ppN, ppSave, ppTitle, ppUsed, showDevice, showFloors, showLink, showRoom, vlanOpts};
