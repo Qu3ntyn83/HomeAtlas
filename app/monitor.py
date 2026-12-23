@@ -203,8 +203,10 @@ def record(c, ok, ms, err):
         text = f"{label(c)} – {'wieder erreichbar' if event == 'up' else 'ausgefallen' + (': ' + err if err else '')}"
         db.x("INSERT INTO check_events(ts,check_id,device_id,kind,text) VALUES(?,?,?,?,?)",
              (now, c["id"], c.get("device_id"), event, text))
-        dev = db.one("SELECT type FROM devices WHERE id=?", (c.get("device_id") or 0,))
-        queue(("✅ " if event == "up" else "🔴 ") + text, area_of(dev, c["kind"]), event)
+        dev = db.one("SELECT id, type, parent_id, meta FROM devices WHERE id=?", (c.get("device_id") or 0,))
+        from . import alarm
+        if not (dev and alarm.in_maintenance(dev, now)):     # in Wartung: Ereignis steht im Verlauf, aber keine Nachricht
+            queue(("✅ " if event == "up" else "🔴 ") + text, area_of(dev, c["kind"]), event)
 
 
 def execute(check_id):

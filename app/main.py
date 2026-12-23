@@ -13,14 +13,14 @@ from fastapi import Body, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from . import auth, backup, connectors, db, importer, ipam, monitor, notify, scanner, types, updates, insights, audit, vault, services, reports, tasks, mcp, sources, protect, control, metrics
+from . import auth, backup, connectors, db, importer, ipam, monitor, notify, scanner, types, updates, insights, audit, vault, services, reports, tasks, mcp, sources, protect, control, metrics, alarm
 
 STATIC = Path(__file__).parent / "static"
 ICON_CACHE = db.DATA / "icons"
 ICON_SOURCES = ["https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/{}.svg",
                 "https://raw.githubusercontent.com/homarr-labs/dashboard-icons/main/svg/{}.svg"]
 _icon_miss = {}
-VERSION = "0.45.0"
+VERSION = "0.46.0"
 
 
 def _build_id():
@@ -70,6 +70,7 @@ app.include_router(audit.router)
 app.include_router(services.router)
 app.include_router(reports.router)
 app.include_router(metrics.router)
+app.include_router(alarm.router)
 app.include_router(tasks.router)
 app.include_router(mcp.router)
 app.include_router(protect.router)
@@ -84,6 +85,7 @@ def _scheduler():
             services.cert_alerts()
             reports.tick()
             metrics.tick()
+            alarm.tick()
             tasks.tick()
             sources.tick()
             protect.tick()

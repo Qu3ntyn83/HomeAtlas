@@ -262,3 +262,18 @@ def test_schwellwerte_allgemein_und_je_geraet(ui, lab):
     page.wait_for_selector("#panel .lv.warn:has-text('60 % von 100 GB')")
     ui.app.api.post("/api/settings/save", json={"th_mem_warn": "0"})
     ui.app.api.put(f"/api/devices/{lab['Host']}/thresholds", json={})
+
+
+def test_wartung_setzen_und_problem_quittieren(ui, lab):
+    ui.app.api.post("/api/report", json={"host": "nas", "device_id": lab["NAS"], "interval_h": 24, "updates": {"total": 0},
+                                          "health": {"pools": [{"name": "tank", "kind": "zfs", "state": "DEGRADED"}]}})
+    page = ui.go("patch")
+    page.wait_for_selector('button[data-act="patchAck"][data-key="pool:tank"]')
+    page.click('button[data-act="patchAck"][data-key="pool:tank"]')
+    page.wait_for_selector(".svcnote.acked:has-text('quittiert')")
+    assert page.locator('button[data-act="patchAck"][data-key="pool:tank"]').get_attribute("data-on") == "0"
+    page.evaluate("HA.ACT.show({id: %d})" % lab["NAS"])
+    page.click('#panel button[data-act="maint"][data-h="4"]')
+    page.wait_for_selector("#panel :text('in Wartung bis')")
+    page.click('#panel button[data-act="maint"][data-h="0"]')
+    page.wait_for_function("id => !(HA.S.devices.find(d => d.id === id).meta || {}).maint_until", arg=lab["NAS"])
