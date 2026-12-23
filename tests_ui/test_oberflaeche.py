@@ -293,3 +293,20 @@ def test_update_per_klick_auftrag_anlegen_und_zurueckziehen(ui, lab):
     assert (job["action"], job["reboot"], job["status"]) == ("update", True, "pending")
     page.click('button[data-act="jobCancel"]')
     page.wait_for_selector('button[data-act="jobAsk"][data-id="%d"][data-a="update"]' % lab["PC"])
+
+
+def test_syslog_einschalten_und_ansehen(ui, lab):
+    page = ui.go("system")
+    page.check("#syslogcf [name=syslog_enabled]")
+    page.fill("#syslogcf [name=syslog_port]", "45514")
+    page.select_option("#syslogcf [name=syslog_min_sev]", "3")
+    page.click("#syslogcf button")
+    page.wait_for_function("HA.S.settings.syslog_enabled === '1' && HA.S.settings.syslog_min_sev === '3' && HA.S.settings.syslog_port === '45514'")
+    page = ui.go("monitor")
+    page.click('button[data-act="syslogOpen"]')
+    page.wait_for_selector("#panel #syslogf")
+    assert "Zeilen aufgehoben" in page.locator("#panel").text_content()
+    page.evaluate("HA.ACT.show({id: %d})" % lab["Firewall"])
+    page.click('#panel button[data-act="syslogOpen"]')
+    page.wait_for_selector("#panel h2:has-text('Syslog: Firewall')")
+    ui.app.api.post("/api/settings/save", json={"syslog_enabled": "0", "syslog_port": "514", "syslog_min_sev": "4"})

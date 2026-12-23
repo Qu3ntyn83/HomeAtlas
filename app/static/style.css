@@ -562,3 +562,6 @@ ol.steps{margin:0;padding-left:20px;display:grid;gap:10px}pre.cmd{background:var
 .mxpk{fill:none;stroke:var(--warn);stroke-width:1;stroke-dasharray:2 3;vector-effect:non-scaling-stroke;opacity:.8}
 .svcnote.acked{opacity:.6}.ackrow{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}.ackrow .btn{font-size:11.5px;padding:2px 7px}
 .portstat{margin-top:8px}.portstat summary{cursor:pointer;font-size:13px;color:var(--muted)}.portstat table{margin-top:6px;font-size:12.5px}
+/* Syslog */
+.syslog{font-size:12.5px;margin-top:10px}.sl{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;padding:5px 0;border-bottom:1px solid var(--border)}
+.sl .slm{flex:1 1 100%;overflow-wrap:anywhere}.sl.s0 .pill,.sl.s1 .pill,.sl.s2 .pill,.sl.s3 .pill{color:var(--bad);border-color:var(--bad)}.sl.s4 .pill{color:var(--warn);border-color:var(--warn)}

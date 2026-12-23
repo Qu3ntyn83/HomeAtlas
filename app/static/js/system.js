@@ -96,6 +96,15 @@ function renderSystem() {
     `<label>Gültig für (Tage, leer = unbegrenzt)<input name="days" type="number" min="0" max="3650"></label>` +
     `<div class="acts" style="margin:0"><button class="btn pri">Schlüssel erzeugen</button></div></form><div id="newkey"></div>` +
     `<p class="muted" style="margin:10px 0 0;font-size:12.5px">Für Skripte und Werkzeuge, die ohne Anmeldung auf HomeAtlas zugreifen: <code>Authorization: Bearer &lt;Schlüssel&gt;</code>. Ein Schlüssel hat nie Admin-Rechte. Er wird nur einmal angezeigt.</p></div>` +
+    `<h3 class="faint" style="margin-top:24px">Syslog-Empfang</h3><div class="box"><form class="f" id="syslogcf">` +
+    `<label class="chk"><input type="checkbox" name="syslog_enabled"${S.settings.syslog_enabled === '1' ? ' checked' : ''}>Syslog von Netzwerkgeräten annehmen</label>` +
+    `<div class="two"><label>UDP-Port<input name="syslog_port" type="number" min="1" max="65535" value="${esc(S.settings.syslog_port || '514')}"></label>` +
+    `<label>Aufheben für (Tage)<input name="syslog_days" type="number" min="1" max="90" value="${esc(S.settings.syslog_days || '7')}"></label></div>` +
+    `<div class="two"><label>Aufheben ab Stufe<select name="syslog_min_sev">${[[2, 'Kritisch'], [3, 'Fehler'], [4, 'Warnung'], [5, 'Hinweis'], [6, 'Info']].map(([v, l]) => `<option value="${v}"${String(S.settings.syslog_min_sev || '4') === String(v) ? ' selected' : ''}>${l}</option>`).join('')}</select></label>` +
+    `<label>Nachricht schicken ab Stufe<select name="syslog_alert_sev">${[[-1, 'nie'], [1, 'Alarm'], [2, 'Kritisch'], [3, 'Fehler'], [4, 'Warnung']].map(([v, l]) => `<option value="${v}"${String(S.settings.syslog_alert_sev || '2') === String(v) ? ' selected' : ''}>${l}</option>`).join('')}</select></label></div>` +
+    `<label>Muster, die immer aufgehoben und gemeldet werden (je Zeile: Name|Regex)<textarea name="syslog_patterns" rows="3" placeholder="Anmeldung fehlgeschlagen|login failed|authentication failure">${esc(S.settings.syslog_patterns || '')}</textarea></label>` +
+    `<div class="acts" style="margin:0"><button class="btn pri">Speichern</button></div></form>` +
+    `<p class="muted" style="margin:10px 0 0;font-size:12.5px" id="syslogst">Ab Werk aus. Gedacht für Geräte ohne Melder: Switches, Access Points, Firewall, NAS, USV. Dort als Syslog-Ziel die Adresse von HomeAtlas eintragen. HomeAtlas hebt nur auf, was mindestens die gewählte Stufe hat, höchstens 50.000 Zeilen, und ist kein Log-Archiv: Firewall-Logs gehören nicht hierher. Anzusehen unter Überwachung → Syslog und im Gerätepanel. Eine Änderung greift nach etwa 20 Sekunden.</p></div>` +
     `<h3 class="faint" style="margin-top:24px">Abfragen ins Internet</h3><div class="box"><div id="srcbox" class="muted">lädt …</div>` +
     `<p class="muted" style="margin:10px 0 0;font-size:12.5px">Ab Werk aus. Übertragen werden nur Produktnamen wie „debian“ und die Namen und Tags der Container-Images, keine Gerätedaten. Eingeschaltete Quellen fragt HomeAtlas einmal am Tag ab. Cloudflare schaltest du über die Anbindung.</p></div>` +
     `<h3 class="faint" style="margin-top:24px">Zugangsdaten</h3><div class="box"><div id="vaultbox" class="muted">lädt …</div></div>` +
@@ -123,6 +132,8 @@ function renderSystem() {
     try { await api('POST', '/api/auth/users', vals(e.target)); toast('Benutzer angelegt'); renderSystem(); } catch (x) { toast(x.message, true); }
   });
   $('#setf').addEventListener('submit', e => { e.preventDefault(); run(() => api('POST', '/api/settings/save', vals(e.target)), 'Gespeichert'); });
+  $('#syslogcf').addEventListener('submit', e => { e.preventDefault(); const v = vals(e.target); v.syslog_enabled = e.target.elements.syslog_enabled.checked ? '1' : '0'; run(async () => { await api('POST', '/api/settings/save', v); await load(true); }, 'Gespeichert'); });
+  api('GET', '/api/syslog?limit=1').then(r => { const p = $('#syslogst'); if (p && (r.status.running || r.status.error)) p.insertAdjacentHTML('afterbegin', r.status.running ? `<b class="lv ok">Empfang läuft auf UDP ${r.status.port}.</b> ` : `<b class="lv bad">${esc(r.status.error)}</b> `); }, () => {});
   $('#bkf').addEventListener('submit', e => { e.preventDefault(); run(() => api('POST', '/api/settings/save', vals(e.target)), 'Gespeichert'); });
   loadBackups(); loadNotifiers(); loadKeys(); loadVault(); loadAudit(); loadSources();
   $('#keyf').addEventListener('submit', async e => {

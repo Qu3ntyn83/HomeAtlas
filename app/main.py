@@ -13,14 +13,14 @@ from fastapi import Body, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from . import auth, backup, connectors, db, importer, ipam, monitor, notify, scanner, types, updates, insights, audit, vault, services, reports, tasks, mcp, sources, protect, control, metrics, alarm, jobs
+from . import auth, backup, connectors, db, importer, ipam, monitor, notify, scanner, types, updates, insights, audit, vault, services, reports, tasks, mcp, sources, protect, control, metrics, alarm, jobs, syslog
 
 STATIC = Path(__file__).parent / "static"
 ICON_CACHE = db.DATA / "icons"
 ICON_SOURCES = ["https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/{}.svg",
                 "https://raw.githubusercontent.com/homarr-labs/dashboard-icons/main/svg/{}.svg"]
 _icon_miss = {}
-VERSION = "0.49.0"
+VERSION = "0.50.0"
 
 
 def _build_id():
@@ -72,6 +72,7 @@ app.include_router(reports.router)
 app.include_router(metrics.router)
 app.include_router(alarm.router)
 app.include_router(jobs.router)
+app.include_router(syslog.router)
 app.include_router(tasks.router)
 app.include_router(mcp.router)
 app.include_router(protect.router)
@@ -109,6 +110,7 @@ def startup():
         threading.Thread(target=_scheduler, daemon=True).start()
         threading.Thread(target=backup.loop, daemon=True).start()
         monitor.start()
+        syslog.start()
 
 
 def _mask(i):
