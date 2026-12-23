@@ -277,3 +277,19 @@ def test_wartung_setzen_und_problem_quittieren(ui, lab):
     page.wait_for_selector("#panel :text('in Wartung bis')")
     page.click('#panel button[data-act="maint"][data-h="0"]')
     page.wait_for_function("id => !(HA.S.devices.find(d => d.id === id).meta || {}).maint_until", arg=lab["NAS"])
+
+
+def test_update_per_klick_auftrag_anlegen_und_zurueckziehen(ui, lab):
+    ui.app.api.post("/api/report", json={"host": "pc", "device_id": lab["PC"], "interval_min": 5, "can": {"update": True, "reboot": True},
+                                          "updates": {"total": 3, "security": 1, "manager": "apt", "packages": [{"name": "openssl", "security": True}]}})
+    page = ui.go("patch")
+    page.click('button[data-act="jobAsk"][data-id="%d"][data-a="update"]' % lab["PC"])
+    assert "3 Pakete, davon 1 Sicherheit" in page.locator("#panel").text_content()
+    page.check("#panel [name=reboot]")
+    page.click("#panel button[type=submit]")
+    page.wait_for_selector("#main .svcnote:has-text('wartet auf die nächste Meldung')")
+    assert page.locator('button[data-act="jobAsk"][data-id="%d"]' % lab["PC"]).count() == 0      # solange einer läuft, kein zweiter
+    job = ui.app.api.get(f"/api/jobs?device_id={lab['PC']}").json()["jobs"][0]
+    assert (job["action"], job["reboot"], job["status"]) == ("update", True, "pending")
+    page.click('button[data-act="jobCancel"]')
+    page.wait_for_selector('button[data-act="jobAsk"][data-id="%d"][data-a="update"]' % lab["PC"])

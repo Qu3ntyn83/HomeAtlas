@@ -152,6 +152,8 @@ function showDevice(id, keep) {
     fact('Offene Ports', (d.ports || []).length ? d.ports.map(p => `<span class="pill">${p}</span>`).join(' ') : '') +
     fact('Quelle', esc({manual: 'manuell', scan: 'Scan', import: 'Import'}[d.source] || d.source)) + '</dl>' + (isNet(d) ? hook.ispSection(d) : '');
   h += updSection(d);
+  if (S.role === 'admin' && (d.meta || {}).dockhand && ((d.meta.updates || []).some(u => u.source === 'dockhand' && u.available)))
+    h += `<div class="acts" style="margin-top:6px"><button class="btn sm pri" data-act="dhUpdate" data-id="${id}">Über Dockhand aktualisieren</button></div>`;
   const ci = d.integration_id && (S.integrations || []).find(x => x.id === d.integration_id);
   if (!ro() && ci && ci.enabled && /^(1|true|on|yes)$/i.test(String((ci.config || {}).control || '')) && ((ci.kind === 'docker' && /^ctr\//.test(d.ext_id || '')) || (ci.kind === 'proxmox' && /^guest\//.test(d.ext_id || ''))))
     h += `<h3>Steuern</h3><div class="acts" style="margin-top:0">${d.status === 'online' ? `<button class="btn" data-act="ctl" data-id="${d.id}" data-a="restart">Neu starten</button><button class="btn" data-act="ctl" data-id="${d.id}" data-a="stop">${ci.kind === 'proxmox' ? 'Herunterfahren' : 'Stoppen'}</button>` : `<button class="btn" data-act="ctl" data-id="${d.id}" data-a="start">Starten</button>`}</div>`;

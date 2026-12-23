@@ -97,11 +97,20 @@ async function renderPatch(keep) {
     return x.updates ? `<b class="lv ${x.security ? 'bad' : 'warn'}">${x.updates}</b>${x.security ? ` <span class="lv bad">davon ${x.security} Sicherheit</span>` : ''}` : '<span class="lv ok">aktuell</span>'; };
   const disk = r => { const ds = ((r.report || {}).disks || []).slice().sort((a, b) => b.used_pct - a.used_pct); if (!ds.length) return '<span class="muted">–</span>';
     return `<span class="lv ${thLvl(ds[0].used_pct, thOf(dev(r.id)).disk_warn, thOf(dev(r.id)).disk_bad)}" title="${esc(ds.map(d => d.mount + ' ' + d.used_pct + ' %').join(' · '))}">${ds[0].used_pct} %</span> <span class="muted mono" style="font-size:11.5px">${esc(ds[0].mount)}</span>`; };
+  const adm = S.role === 'admin', busy = r => r.job && (r.job.status === 'pending' || r.job.status === 'sent');
+  const JOBNAME = {update: 'Updates einspielen', reboot: 'Neu starten'};
+  const jobLine = r => { const j = r.job; if (!j) return '';
+    if (j.status === 'pending') return `<div class="svcnote">${JOBNAME[j.action]}: wartet auf die nächste Meldung des Rechners${adm ? ` <button class="btn sm" data-act="jobCancel" data-id="${j.id}">Zurückziehen</button>` : ''}</div>`;
+    if (j.status === 'sent') return `<div class="svcnote">${JOBNAME[j.action]}: läuft seit ${since(j.sent)}</div>`;
+    if (p.now - (j.finished || 0) > 7 * 86400) return '';
+    return `<div class="svcnote${j.status === 'failed' ? ' bad' : ''}">${JOBNAME[j.action]}: ${j.status === 'done' ? 'erledigt' : 'fehlgeschlagen'} vor ${since(j.finished)}${j.snapshot ? ` · Snapshot ${esc(j.snapshot)}` : ''}${adm ? ` <button class="btn sm" data-act="jobOut" data-id="${j.id}" data-dev="${r.id}">Ausgabe</button>` : ''}</div>`; };
   const row = r => `<tr><td><span class="dot ${r.level === 'bad' ? 'offline' : r.level === 'warn' ? 'warn' : 'online'}"></span></td>` +
     `<td><a href="#" data-act="show" data-id="${r.id}">${esc(r.name)}</a><div class="muted" style="font-size:11.5px">${esc(r.os || TYPES[r.type] || '')}</div></td>` +
-    `<td>${upd(r)}${r.report && r.report.updates ? ` <button class="btn sm" data-act="patchPk" data-id="${r.id}">Liste</button>` : ''}</td>` +
-    `<td>${r.report ? (r.report.reboot ? '<span class="lv warn">steht aus</span>' : '<span class="muted">nein</span>') : '<span class="muted">–</span>'}</td><td>${disk(r)}</td>` +
-    `<td>${r.maint ? `<div class="svcnote">in Wartung bis ${stamp(r.maint)}</div>` : ''}${r.problems.filter(x => x.ack || !/^(security|updates|reboot|disk:)/.test(x.key)).map(x => `<div class="svcnote${x.level === 'bad' && !x.ack ? ' bad' : ''}${x.ack ? ' acked' : ''}">${esc(x.text)}${x.ack ? ' <span class="muted">· quittiert</span>' : ''}</div>`).join('')}` +
+    `<td>${upd(r)}${r.report && r.report.updates ? ` <button class="btn sm" data-act="patchPk" data-id="${r.id}">Liste</button>` : ''}` +
+      `${adm && !busy(r) && r.report && r.report.updates && (r.report.can || {}).update ? ` <button class="btn sm pri" data-act="jobAsk" data-id="${r.id}" data-a="update">Einspielen</button>` : ''}</td>` +
+    `<td>${r.report ? (r.report.reboot ? '<span class="lv warn">steht aus</span>' : '<span class="muted">nein</span>') : '<span class="muted">–</span>'}` +
+      `${adm && !busy(r) && r.report && r.report.reboot && (r.report.can || {}).reboot ? ` <button class="btn sm" data-act="jobAsk" data-id="${r.id}" data-a="reboot">Neu starten</button>` : ''}</td><td>${disk(r)}</td>` +
+    `<td>${r.maint ? `<div class="svcnote">in Wartung bis ${stamp(r.maint)}</div>` : ''}${jobLine(r)}${r.problems.filter(x => x.ack || !/^(security|updates|reboot|disk:)/.test(x.key)).map(x => `<div class="svcnote${x.level === 'bad' && !x.ack ? ' bad' : ''}${x.ack ? ' acked' : ''}">${esc(x.text)}${x.ack ? ' <span class="muted">· quittiert</span>' : ''}</div>`).join('')}` +
       (ro() || !r.problems.length ? '' : `<div class="ackrow">${r.problems.filter(x => !/^(fw:|eol)/.test(x.key)).map(x => `<button class="btn sm" data-act="patchAck" data-id="${r.id}" data-key="${esc(x.key)}" data-on="${x.ack ? 0 : 1}" title="${esc(x.text)}">${x.ack ? 'Quittung zurücknehmen' : 'Quittieren'}: ${esc(x.key.split(':')[0] === 'disk' ? x.key.slice(5) : x.text.length > 26 ? x.text.slice(0, 24) + '…' : x.text)}</button>`).join('')}</div>`) + `</td>` +
     `<td class="muted" style="white-space:nowrap">${r.report ? 'vor ' + since(r.report.received) : 'Anbindung'}</td></tr>`;
   const base = location.origin;
@@ -117,8 +126,37 @@ async function renderPatch(keep) {
     `<ol class="steps"><li>Unter <b>System → API-Schlüssel</b> einen Schlüssel mit dem Recht <b>Melden</b> erzeugen.</li>` +
     `<li><b>Linux</b> (Debian, Ubuntu, Proxmox, RHEL, openSUSE, Alpine), als root:<pre class="cmd">curl -fsSO ${esc(base)}/static/report/homeatlas-report.sh\nsh homeatlas-report.sh --install ${esc(base)} ha_DEIN_SCHLUESSEL</pre></li>` +
     `<li><b>Windows</b>, PowerShell als Administrator:<pre class="cmd">Invoke-WebRequest ${esc(base)}/static/report/HomeAtlas.SendReport.v1.ps1 -OutFile C:\\ProgramData\\HomeAtlas.SendReport.v1.ps1\ncd C:\\ProgramData\n.\\HomeAtlas.SendReport.v1.ps1 -SaveToken\n.\\HomeAtlas.SendReport.v1.ps1 -Install -Url ${esc(base)}</pre></li></ol>` +
+    `<p style="margin:10px 0 0"><b>Updates per Klick:</b> Trägst du auf einem Linux-Rechner in <span class="mono">/etc/homeatlas-report.conf</span> <span class="mono">ALLOW_UPDATE=1</span> ein (für den Neustart <span class="mono">ALLOW_REBOOT=1</span>), erscheint hier als Admin der Knopf „Einspielen“. Der Melder holt den Auftrag mit seiner nächsten Meldung ab. Ohne den Eintrag führt der Rechner nichts aus, egal was HomeAtlas schickt.</p>` +
     `<p class="muted" style="font-size:12.5px;margin:8px 0 0">Der Schlüssel darf nur Meldungen abliefern. Bleiben zwei Meldungen hintereinander aus, gilt das selbst als Problem. Ein schon eingerichteter Linux-Melder meldet weiter täglich, bis du die beiden Zeilen oben noch einmal ausführst. Firmware von UniFi, OPNsense, Proxmox, Synology und Home Assistant kommt weiter über die Anbindungen.</p></div>`;
   main.innerHTML = h + '</div>';
+}
+function jobAsk(id, action) {
+  const d = dev(id), r = PATCH && PATCH.rows.find(x => x.id === id); if (!d || !r || ro()) return;
+  const can = (r.report || {}).can || {}, host = /^(hypervisor)$/.test(d.type), upd = action === 'update';
+  ui.sel = null;
+  openPanel(`<div class="phead"><h2>${upd ? 'Updates einspielen' : 'Neu starten'}: ${esc(d.name)}</h2>${closeBtn}</div>` +
+    `<p style="margin-top:0">${upd ? `${r.report.updates} ${r.report.updates === 1 ? 'Paket' : 'Pakete'}${r.report.security ? `, davon ${r.report.security} Sicherheit` : ''}. Der Rechner holt den Auftrag mit seiner nächsten Meldung ab und spielt alle offenen Updates ein.` : 'Der Rechner holt den Auftrag mit seiner nächsten Meldung ab und startet eine Minute später neu.'}</p>` +
+    (host ? '<p class="svcnote bad">Das ist ein Virtualisierungs-Host. Ein Update kann alle Gäste darauf beeinträchtigen, ein Neustart hält sie an.</p>' : '') +
+    `<form class="f" id="jobf">` +
+    (upd && r.guest ? '<label class="chk"><input type="checkbox" name="snapshot" checked>Vorher einen Snapshot in Proxmox anlegen</label>' : '') +
+    (upd && can.reboot ? `<label class="chk"><input type="checkbox" name="reboot"${(d.meta || {}).update_reboot ? ' checked' : ''}>Danach neu starten, falls das Update es verlangt</label><label class="chk"><input type="checkbox" name="remember">Diese Wahl für das Gerät merken</label>`
+      : upd ? '<p class="muted" style="font-size:12.5px">Ein Neustart ist auf dem Rechner nicht freigegeben (ALLOW_REBOOT=1). Verlangt das Update einen, steht er danach als „Neustart steht aus“ hier.</p>' : '') +
+    `<div class="acts"><button class="btn pri" type="submit">${upd ? 'Einspielen' : 'Neu starten'}</button><button class="btn" type="button" data-act="cancel">Abbrechen</button></div></form>`, 'form');
+  $('#jobf').addEventListener('submit', async e => {
+    e.preventDefault(); const f = e.target.elements;
+    try {
+      await api('POST', '/api/jobs', {device_id: id, action, snapshot: !!(f.snapshot && f.snapshot.checked), reboot: f.reboot ? f.reboot.checked : undefined, remember: !!(f.remember && f.remember.checked)});
+      toast('Auftrag abgelegt'); hook.closePanel(); await load(true); renderPatch(true);
+    } catch (x) { toast(x.message, true); }
+  });
+}
+async function jobOutput(jid, devId) {
+  try {
+    const j = (await api('GET', '/api/jobs?device_id=' + devId)).jobs.find(x => x.id === jid), d = dev(devId); if (!j) return;
+    ui.sel = null;
+    openPanel(`${closeBtn}<h2>${esc(d ? d.name : '')}: ${j.action === 'update' ? 'Updates einspielen' : 'Neu starten'}</h2>` +
+      `<p class="muted">${j.status === 'done' ? 'Erledigt' : 'Fehlgeschlagen'} am ${stamp(j.finished)}${j.rc ? ` · Code ${j.rc}` : ''}${j.by ? ` · ausgelöst von ${esc(j.by)}` : ''}${j.snapshot ? ` · Snapshot ${esc(j.snapshot)}` : ''}</p><pre class="cmd" style="white-space:pre-wrap;max-height:60vh;overflow:auto">${esc(j.output || '(keine Ausgabe)')}</pre>`, 'form');
+  } catch (e) { toast(e.message, true); }
 }
 async function patchPackages(id) {
   const d = dev(id); if (!d) return;
@@ -208,7 +246,7 @@ function taskForm(t) {
 // Anbindungen: nach Art gruppiert, Fehler zuerst, große Gruppen eingeklappt
 const integOpen = new Map();          // was der Nutzer auf- oder zugeklappt hat, bleibt über das Neuzeichnen erhalten
 let integQ = '';
-const KIND_GROUPS = [['Infrastruktur', ['proxmox', 'docker', 'opnsense', 'unifi', 'snmp', 'ipmi']], ['Speicher', ['qnap', 'synology']], ['Smarthome', ['homeassistant']],
+const KIND_GROUPS = [['Infrastruktur', ['proxmox', 'docker', 'dockhand', 'opnsense', 'unifi', 'snmp', 'ipmi']], ['Speicher', ['qnap', 'synology']], ['Smarthome', ['homeassistant']],
   ['Dienste und Namen', ['pihole', 'caddy', 'cloudflare']], ['Backups', ['pbs', 'backrest']]];
 const integHost = i => { const raw = String((i.config || {}).host || (i.config || {}).url || '').trim(); if (!raw || /^(local|lokal|unix:)/i.test(raw)) return ''; try { return new URL(raw.includes('://') ? raw : 'http://' + raw).hostname.toLowerCase(); } catch (e) { return raw.toLowerCase(); } };
 const devAddrs = d => d ? [d.ip, ...(((d.meta || {}).addrs || []).map(a => a && a.ip))].filter(Boolean) : [];
@@ -303,4 +341,4 @@ function integForm(i) {
 
 Object.assign(hook, {renderBackups, renderInteg, renderPatch, renderServices, renderTasks});
 
-export {SVC, TASKS, integForm, integPick, isLocal, lageHtml, patchPackages, publishForm, renderBackups, renderPatch, renderServices, renderTasks, svcForm, taskForm};
+export {jobAsk, jobOutput, SVC, TASKS, integForm, integPick, isLocal, lageHtml, patchPackages, publishForm, renderBackups, renderPatch, renderServices, renderTasks, svcForm, taskForm};

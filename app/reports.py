@@ -103,7 +103,9 @@ def normalize(d, now):
             "disks": disks, "failed_units": [_s(u, 100) for u in (d.get("failed_units") or [])[:40] if u],
             "load": _int((d.get("load") or {}).get("pct"), 0, 10000) if isinstance(d.get("load"), dict) else None,
             "mem_pct": _int(d.get("mem_pct"), 0, 100), "uptime_h": _int(d.get("uptime_h")), "skew": skew,
-            "health": _health(d.get("health")), "hw": _hw(d.get("hw"))}
+            "health": _health(d.get("health")), "hw": _hw(d.get("hw")),
+            # was der Melder laut eigener Konfiguration auf Zuruf ausführen darf
+            "can": {k: bool((d.get("can") or {}).get(k)) for k in ("update", "reboot")} if isinstance(d.get("can"), dict) else {}}
 
 
 def find_device(rep, device_id=None):
@@ -124,7 +126,7 @@ def summary(rep, received):
             "interval_min": rep["interval_min"], "updates_checked": u.get("checked"),
             "updates": u["total"], "security": u["security"], "reboot": u["reboot"], "manager": u["manager"], "update_error": u["error"],
             "disks": rep["disks"], "failed_units": rep["failed_units"], "load": rep["load"], "mem_pct": rep["mem_pct"],
-            "uptime_h": rep["uptime_h"], "skew": rep["skew"], "health": rep.get("health") or {}}
+            "uptime_h": rep["uptime_h"], "skew": rep["skew"], "health": rep.get("health") or {}, "can": rep.get("can") or {}}
 
 
 def stale_after(r):
@@ -240,7 +242,12 @@ def store(rep, device_id=None):
     db.update("devices", dev["id"], patch)
     from . import metrics
     metrics.record(dev["id"], rep, now)
-    return {"ok": True, "matched": True, "device": dev["name"], "problems": [t for _, _, t in problems(meta["report"], now, thresholds(meta))]}
+    out = {"ok": True, "matched": True, "device": dev["name"], "problems": [t for _, _, t in problems(meta["report"], now, thresholds(meta))]}
+    from . import jobs
+    job = jobs.next_for(dev["id"], rep.get("can"))
+    if job:
+        out["job"] = job
+    return out
 
 
 def tick():
@@ -286,9 +293,9 @@ def patchstate():
     """Eine Zeile je Gerät mit bekanntem Stand, dazu Geräte ohne Stand und Melder ohne Gerät."""
     from . import sources, types, updates
     now = db.now()
-    from . import alarm
+    from . import alarm, jobs
     rows, unknown, st = [], [], db.settings()
-    all_devs = db.q("SELECT id, name, type, os, ip, status, parent_id, meta FROM devices ORDER BY name COLLATE NOCASE")
+    all_devs = db.q("SELECT id, name, type, os, ip, status, parent_id, meta, ext_id, integration_id FROM devices ORDER BY name COLLATE NOCASE")
     devs = {d["id"]: d for d in all_devs}
     for d in all_devs:
         meta = d.get("meta") or {}
@@ -304,7 +311,8 @@ def patchstate():
                   for u in fw]
         rows.append({"id": d["id"], "name": d["name"], "type": d["type"], "os": (rep or {}).get("os") or d.get("os"),
                      "source": "melder" if rep else "anbindung", "report": rep, "firmware": len(fw), "problems": probs,
-                     "maint": alarm.in_maintenance(d, now, devs) or None,
+                     "maint": alarm.in_maintenance(d, now, devs) or None, "job": jobs.latest(d["id"]) if rep else None,
+                     "guest": d.get("integration_id") is not None and str(d.get("ext_id") or "").startswith("guest/"),
                      "level": (lambda live: "bad" if any(p["level"] == "bad" for p in live) else "warn" if live else "ok")([p for p in probs if not p.get("ack")])})
     rows.sort(key=lambda r: ({"bad": 0, "warn": 1, "ok": 2}[r["level"]], r["name"].lower()))
     orphans = [{"id": r["id"], "host": r["host"], "ips": json.loads(r["ips"] or "[]"), "received": r["received"]}

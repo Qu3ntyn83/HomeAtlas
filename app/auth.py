@@ -33,7 +33,7 @@ PUBLIC = {"/healthz", "/login", "/api/auth/status", "/api/auth/login", "/api/aut
 ROLES = ("read", "write", "admin")
 SELF_SERVICE = {"/api/auth/logout", "/api/auth/password"}          # darf jedes Konto
 ADMIN_ONLY = ("/api/auth/users", "/api/auth/keys", "/api/auth/vault", "/api/audit", "/api/export", "/api/restore",
-              "/api/settings/save", "/api/backups", "/api/notifiers")
+              "/api/settings/save", "/api/backups", "/api/notifiers", "/api/jobs")
 KEY_ROLES = ("report", "read", "write")
 KEY_PREFIX = "ha_"
 REPORT_PATHS = ("/api/report",)                # was ein Schlüssel mit dem Recht „report“ aufrufen darf (nur POST)
