@@ -7,6 +7,10 @@
 #   Entfernen:              sh homeatlas-report.sh --uninstall
 #
 # Für den Plattenzustand braucht es smartmontools (smartctl); ohne das Paket fehlt nur dieser Teil.
+# Prozesse und Logs: WATCH_PROCS="nginx postgres" und WATCH_UNITS="docker.service" in der Konfiguration prüfen, ob etwas läuft.
+# In /etc/homeatlas-report.logs steht je Zeile ein Logmuster:  Name|journal|Regex  oder  Name|/var/log/datei.log|Regex
+# Gemeldet werden nur Treffer seit der letzten Meldung. Ohne eigene Muster sucht der Melder im Kernel-Log nach
+# Speichermangel und Plattenfehlern (abschalten mit LOG_KERNEL=0).
 # Updates per Klick aus HomeAtlas: nur, wenn hier ALLOW_UPDATE=1 (und für den Neustart ALLOW_REBOOT=1) in der
 # Konfiguration steht. Der Melder kennt genau diese zwei Aktionen und führt nichts anderes aus.
 # Der Schlüssel braucht in HomeAtlas nur das Recht „Melden“. Er steht in /etc/homeatlas-report.conf (nur root lesbar).
@@ -15,7 +19,8 @@
 # Gemeldet wird alle INTERVAL_MIN Minuten (Standard 5): Platten, Last, Speicher, Dienste. Die Paketliste ist teurer und
 # wird nur alle PKG_H Stunden (Standard 24) neu geprüft; dazwischen schickt der Melder den gemerkten Stand mit.
 # Exitcode 0 = gesendet, 1 = Senden fehlgeschlagen, 2 = Konfiguration fehlt.
-VERSION="linux-1.3"
+VERSION="linux-1.4"
+LOGCONF="${HOMEATLAS_LOGS:-/etc/homeatlas-report.logs}"
 CACHE="${HOMEATLAS_CACHE:-/var/cache/homeatlas-report}"
 CONF="${HOMEATLAS_CONF:-/etc/homeatlas-report.conf}"
 SELF_DST="/usr/local/sbin/homeatlas-report"
@@ -225,6 +230,58 @@ HW="$(printf '{"vendor":"%s","model":"%s","serial":"%s","board":"%s","bios":"%s"
   "$(dmi sys_vendor)" "$(dmi product_name)" "$(dmi product_serial)" "$(dmi board_name)" "$(dmi bios_version)" "$CPU" "${CPUS:-null}" "${RAM_MB:-null}" "$(jstr "$VIRT")" "$HWDISKS" "$NICS")"
 HEALTH="$(printf '{"smart":[%s],"pools":[%s],"temp":%s}' "$SMART" "$POOLS" "${TEMP:-null}")"
 
+# ---- Prozesse und Dienste, die laufen sollen
+PROCS=""
+for N in $WATCH_PROCS; do
+  if have pgrep; then pgrep -x "$N" >/dev/null 2>&1 && OK=true || OK=false; else OK=null; fi
+  PROCS="${PROCS:+$PROCS,}$(printf '{"name":"%s","kind":"proc","ok":%s}' "$(jstr "$N")" "$OK")"
+done
+if have systemctl; then
+  for N in $WATCH_UNITS; do
+    systemctl is-active --quiet "$N" 2>/dev/null && OK=true || OK=false
+    PROCS="${PROCS:+$PROCS,}$(printf '{"name":"%s","kind":"unit","ok":%s}' "$(jstr "$N")" "$OK")"
+  done
+fi
+
+# ---- Logs: Treffer seit der letzten Meldung. Beim ersten Lauf wird nur der Stand gemerkt, nichts gemeldet.
+LOGS=""
+logjson() {  # logjson <Name> <Trefferzeilen>
+  [ -z "$2" ] && return
+  C="$(printf '%s\n' "$2" | grep -c .)"
+  L="$(printf '%s\n' "$2" | tail -n 1 | cut -c1-200)"
+  LOGS="${LOGS:+$LOGS,}$(printf '{"name":"%s","count":%s,"last":"%s"}' "$(jstr "$1")" "$C" "$(jstr "$L")")"
+}
+if [ -z "$DRY" ] && mkdir -p "$CACHE" 2>/dev/null; then
+  LAST=""; [ -r "$CACHE/last" ] && LAST="$(cat "$CACHE/last")"
+  case "$LAST" in ''|*[!0-9]*) LAST="" ;; esac
+  if [ -n "$LAST" ] && have journalctl && [ "${LOG_KERNEL:-1}" = 1 ]; then
+    K="$(journalctl -k --since "@$LAST" --no-pager -q -o cat 2>/dev/null)"
+    logjson "Kernel: Speichermangel" "$(printf '%s\n' "$K" | grep -E 'Out of memory: Killed process|oom-kill:' | tail -n 50)"
+    logjson "Kernel: Plattenfehler" "$(printf '%s\n' "$K" | grep -E 'I/O error|EXT4-fs error|BTRFS (error|critical)|XFS .*(Corruption|Internal error)|Medium Error' | tail -n 50)"
+  fi
+  if [ -r "$LOGCONF" ]; then
+    while IFS='|' read -r LN LSRC LRE; do
+      case "$LN" in ''|'#'*) continue ;; esac
+      [ -n "$LSRC" ] && [ -n "$LRE" ] || continue
+      if [ "$LSRC" = journal ]; then
+        [ -n "$LAST" ] && have journalctl || continue
+        logjson "$LN" "$(journalctl --since "@$LAST" --no-pager -q -o cat 2>/dev/null | grep -E -- "$LRE" | tail -n 50)"
+      elif [ -r "$LSRC" ]; then
+        OFFF="$CACHE/off.$(printf '%s|%s' "$LN" "$LSRC" | cksum | cut -d' ' -f1)"
+        SIZE="$(wc -c < "$LSRC" 2>/dev/null | tr -d ' ')"; case "$SIZE" in ''|*[!0-9]*) continue ;; esac
+        OFF=""; [ -r "$OFFF" ] && OFF="$(cat "$OFFF")"
+        case "$OFF" in ''|*[!0-9]*) OFF="" ;; esac
+        if [ -n "$OFF" ]; then
+          [ "$SIZE" -lt "$OFF" ] && OFF=0                    # Datei wurde rotiert: von vorn lesen
+          logjson "$LN" "$(tail -c +$((OFF + 1)) "$LSRC" 2>/dev/null | head -c 5000000 | grep -E -- "$LRE" | tail -n 50)"
+        fi
+        printf '%s' "$SIZE" > "$OFFF"
+      fi
+    done < "$LOGCONF"
+  fi
+  printf '%s' "$NOW" > "$CACHE/last"
+fi
+
 # Was dieser Rechner auf Zuruf aus HomeAtlas tun darf: nur mit Freigabe in der Konfiguration, nur als root
 CAN_U=false; CAN_R=false
 if [ "$(id -u)" = 0 ]; then
@@ -232,9 +289,9 @@ if [ "$(id -u)" = 0 ]; then
   [ "$ALLOW_REBOOT" = 1 ] && CAN_R=true
 fi
 
-JSON="$(printf '{"host":"%s","ips":[%s],"os":"%s","kernel":"%s","agent":"%s","interval_min":%s,"now":%s,"updates":{"manager":"%s","total":%s,"security":%s,"reboot":%s,"error":"%s","checked":%s,"packages":[%s]},"disks":[%s],"failed_units":[%s],"load":{"pct":%s},"mem_pct":%s,"uptime_h":%s,"health":%s,"hw":%s,"can":{"update":%s,"reboot":%s}}' \
+JSON="$(printf '{"host":"%s","ips":[%s],"os":"%s","kernel":"%s","agent":"%s","interval_min":%s,"now":%s,"updates":{"manager":"%s","total":%s,"security":%s,"reboot":%s,"error":"%s","checked":%s,"packages":[%s]},"disks":[%s],"failed_units":[%s],"load":{"pct":%s},"mem_pct":%s,"uptime_h":%s,"health":%s,"hw":%s,"can":{"update":%s,"reboot":%s},"procs":[%s],"logs":[%s]}' \
   "$(esc "$HOST")" "$IPS" "$(esc "$OS")" "$(esc "$KERNEL")" "$VERSION" "$INTERVAL_MIN" "$NOW" \
-  "$MGR" "${TOTAL:-null}" "${SEC:-null}" "$REBOOT" "$(esc "$UERR")" "$CHECKED" "$PKGS" "$DISKS" "$UNITS" "${LOAD:-null}" "${MEM:-null}" "${UPH:-null}" "$HEALTH" "$HW" "$CAN_U" "$CAN_R")"
+  "$MGR" "${TOTAL:-null}" "${SEC:-null}" "$REBOOT" "$(esc "$UERR")" "$CHECKED" "$PKGS" "$DISKS" "$UNITS" "${LOAD:-null}" "${MEM:-null}" "${UPH:-null}" "$HEALTH" "$HW" "$CAN_U" "$CAN_R" "$PROCS" "$LOGS")"
 
 if [ -n "$DRY" ]; then printf '%s\n' "$JSON"; exit 0; fi
 
