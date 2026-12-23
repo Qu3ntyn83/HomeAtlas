@@ -30,6 +30,11 @@ def derived(now=None):
                     "update_error": "Paketverwaltung prüfen"}.get(key, "Platz schaffen" if key.startswith("disk:") else "Prüfen")
             out.append({"key": f"rep:{d['id']}:{key}", "title": f"{what}: {d['name']}", "detail": text, "level": lvl,
                         "device_id": d["id"], "area": _area(d), "view": "patch"})
+        for key, lvl, text in [tuple(p) for p in meta.get("port_problems") or []]:
+            if key in (meta.get("report_ack") or {}):
+                continue
+            out.append({"key": f"port:{d['id']}:{key}", "title": f"Netzwerk-Port prüfen: {d['name']}", "detail": text, "level": lvl,
+                        "device_id": d["id"], "area": _area(d), "view": "patch"})
         for key, lvl, text in sources.eol_problems(meta):
             out.append({"key": f"eol:{d['id']}", "title": f"Betriebssystem ablösen: {d['name']}", "detail": text, "level": lvl,
                         "device_id": d["id"], "area": _area(d), "view": "patch"})

@@ -300,12 +300,13 @@ def patchstate():
     for d in all_devs:
         meta = d.get("meta") or {}
         rep, fw = meta.get("report"), updates.pending(d)
-        if not rep and not (meta.get("updates") or []) and not meta.get("eol"):
+        if not rep and not (meta.get("updates") or []) and not meta.get("eol") and not meta.get("port_problems"):
             if types.base(d["type"]) in EXPECT:
                 unknown.append({"id": d["id"], "name": d["name"], "type": d["type"], "ip": d["ip"]})
             continue
         ack = meta.get("report_ack") or {}
         probs = [{"key": k, "level": lvl, "text": t, "ack": k in ack} for k, lvl, t in problems(rep, now, thresholds(meta, st)) + sources.eol_problems(meta)]
+        probs += [{"key": p[0], "level": p[1], "text": p[2], "ack": p[0] in ack} for p in meta.get("port_problems") or []]
         probs += [{"key": "fw:" + u["key"], "level": "warn",
                    "text": f"{u.get('title') or 'Update'}: " + (f"{u.get('installed') or '?'} → {u['latest']}" if u.get("latest") else f"{u.get('count') or ''} Pakete".strip())}
                   for u in fw]
