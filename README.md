@@ -261,7 +261,7 @@ Wer die API erreicht, kann Caddy vollständig umkonfigurieren. Den Port deshalb 
 
 ### Patchstand: Melder auf den Hosts
 
-Die Seite **Patchstand** zeigt je Rechner offene Updates (mit Anteil Sicherheitsupdates), einen ausstehenden Neustart, die vollste Platte und fehlgeschlagene Dienste. Die Daten kommen von einem kleinen Skript auf dem Rechner, das sich einmal am Tag meldet. HomeAtlas greift dafür nicht selbst auf die Rechner zu, es braucht also keine SSH-Schlüssel und keine Admin-Konten.
+Die Seite **Patchstand** zeigt je Rechner offene Updates (mit Anteil Sicherheitsupdates), einen ausstehenden Neustart, die vollste Platte und fehlgeschlagene Dienste. Die Daten kommen von einem kleinen Skript auf dem Rechner. Unter Linux meldet es sich alle fünf Minuten mit Platten, Last, Speicher und Diensten; die Paketliste prüft es einmal am Tag und schickt dazwischen den gemerkten Stand mit. Unter Windows meldet es sich einmal am Tag. HomeAtlas greift dafür nicht selbst auf die Rechner zu, es braucht also keine SSH-Schlüssel und keine Admin-Konten.
 
 1. Unter **System → API-Schlüssel** einen Schlüssel mit dem Recht **Melden** erzeugen.
 2. Linux (Debian, Ubuntu, Proxmox, RHEL und Verwandte, openSUSE, Alpine, Arch mit `checkupdates`), als root:
@@ -269,6 +269,7 @@ Die Seite **Patchstand** zeigt je Rechner offene Updates (mit Anteil Sicherheits
    curl -fsSO http://homeatlas:8099/static/report/homeatlas-report.sh
    sh homeatlas-report.sh --install http://homeatlas:8099 ha_DEIN_SCHLUESSEL
    ```
+   Ein dritter Wert setzt den Abstand in Minuten (Standard 5). `PKG_H` in `/etc/homeatlas-report.conf` bestimmt, wie oft die Paketliste neu geprüft wird (Standard 24 Stunden), `homeatlas-report --full` prüft sofort. Wer den Melder schon eingerichtet hat, führt die beiden Zeilen noch einmal aus; bis dahin meldet er weiter täglich.
 3. Windows (PowerShell 5.1 als Administrator):
    ```
    .\HomeAtlas.SendReport.v1.ps1 -SaveToken
