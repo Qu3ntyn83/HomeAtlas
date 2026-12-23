@@ -1,8 +1,8 @@
 // HomeAtlas – Überwachung.
 import {hook, ui} from './zustand.js';
-import {$, MONDOT, ago, api, dev, esc, isNever, isProblem, main, match, panel, searchBox} from './kern.js';
+import {$, MONDOT, S, ago, api, dev, esc, isNever, isProblem, main, match, panel, searchBox, stamp, toast} from './kern.js';
 import {updatesHtml} from './topologie.js';
-import {devOpts, openForm} from './panel.js';
+import {closeBtn, devOpts, openForm, openPanel} from './panel.js';
 
 const KINDS_CHECK = {ping: 'Ping', tcp: 'TCP-Port', http: 'HTTP'};
 ui.MON = null; let monQ = ''; let monOpen = new Set();
@@ -58,7 +58,7 @@ function monBody() {
 }
 async function renderMonitor() {
   if (!$('#monbody')) {
-    main.innerHTML = `<div class="page"><div class="bar"><h2>Überwachung</h2><button class="btn pri" data-act="genChecks">Aus Dokumentation erzeugen</button>` +
+    main.innerHTML = `<div class="page"><div class="bar"><h2>Überwachung</h2><button class="btn pri" data-act="genChecks">Aus Dokumentation erzeugen</button>${(S.settings || {}).syslog_enabled === '1' ? '<button class="btn" data-act="syslogOpen">Syslog</button>' : ''}` +
       `<button class="btn" data-act="newCheck">+ Check</button><a class="btn" href="/api/monitor/gatus.yaml" download title="Die Checks als Konfiguration für Gatus">Gatus-Export</a></div>` +
       `<div class="bar">${searchBox('monq', monQ, 'Suchen: Gerät, Check, Bereich …')}</div><div id="monbody">${monBody()}</div></div>`;
     $('#monq').addEventListener('input', e => { monQ = e.target.value; $('#monbody').innerHTML = monBody(); });
@@ -83,3 +83,25 @@ function checkForm(c) {
 Object.assign(hook, {renderMonitor});
 
 export {checkForm, monBody, monOpen};
+
+// ------------------------------------------------------------ Syslog: was Geräte ohne Melder von sich aus schicken
+let sysQ = {q: '', sev: 7, id: 0};
+async function syslogPanel(id) {
+  if (id !== undefined) sysQ = {q: '', sev: 7, id: id || 0};
+  let r;
+  try { r = await api('GET', `/api/syslog?device_id=${sysQ.id}&sev=${sysQ.sev}&q=${encodeURIComponent(sysQ.q)}&limit=300`); } catch (e) { toast(e.message, true); return; }
+  const d = sysQ.id && dev(sysQ.id), st = r.status, keep = ui.sel;
+  if (!d) ui.sel = null;
+  openPanel(`<div class="phead"><h2>Syslog${d ? ': ' + esc(d.name) : ''}</h2>${closeBtn}</div>` +
+    `<p class="muted" style="margin-top:0;font-size:12.5px">${st.running ? `Empfang läuft auf UDP ${st.port}` : st.error ? `<span class="lv bad">${esc(st.error)}</span>` : 'Empfang ist aus (System → Syslog-Empfang)'} · ${r.total} Zeilen aufgehoben${st.received ? ` · seit dem Start ${st.received} empfangen, ${st.dropped} verworfen` : ''}</p>` +
+    `<form class="f" id="syslogf" style="display:flex;gap:8px;flex-wrap:wrap;align-items:end"><label style="flex:1 1 160px">Suchen<input name="q" value="${esc(sysQ.q)}" autocomplete="off"></label>` +
+    `<label>Stufe<select name="sev">${[[7, 'alle'], [4, 'ab Warnung'], [3, 'ab Fehler'], [2, 'ab Kritisch']].map(([v, l]) => `<option value="${v}"${sysQ.sev === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>` +
+    `<button class="btn" type="submit">Anzeigen</button>${d ? `<button class="btn" type="button" data-act="show" data-id="${d.id}">Zurück zum Gerät</button>` : ''}</form>` +
+    (r.rows.length ? `<div class="syslog">${r.rows.map(x => `<div class="sl s${x.sev}"><span class="mono muted">${stamp(x.ts)}</span>` +
+      (d ? '' : `<span>${x.device_id ? `<a href="#" data-act="show" data-id="${x.device_id}">${esc(x.device || '')}</a>` : `<span class="mono muted">${esc(x.ip || '')}</span>`}</span>`) +
+      `<span class="pill">${esc(r.levels[x.sev] || '')}</span><span class="slm"><b>${esc(x.app || '')}</b> ${esc(x.msg)}</span></div>`).join('')}</div>`
+      : `<p class="muted">Keine Zeilen. ${st.running ? 'Am Gerät als Syslog-Ziel die Adresse von HomeAtlas und UDP ' + st.port + ' eintragen. Aufgehoben wird nur, was mindestens die eingestellte Stufe hat.' : ''}</p>`), 'form');
+  if (d) ui.sel = keep;
+  $('#syslogf').addEventListener('submit', e => { e.preventDefault(); sysQ.q = e.target.elements.q.value; sysQ.sev = +e.target.elements.sev.value; syslogPanel(); });
+}
+export {syslogPanel};

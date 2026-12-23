@@ -74,6 +74,9 @@ CREATE TABLE IF NOT EXISTS services(
   pinned INTEGER DEFAULT 1, sort INTEGER DEFAULT 0, source TEXT DEFAULT 'manual', meta TEXT DEFAULT '{}');
 CREATE TABLE IF NOT EXISTS reports(
   id INTEGER PRIMARY KEY, device_id INTEGER, host TEXT, ips TEXT, received REAL, data TEXT);
+CREATE TABLE IF NOT EXISTS syslog(
+  id INTEGER PRIMARY KEY, ts REAL NOT NULL, ip TEXT, device_id INTEGER, sev INTEGER, app TEXT, msg TEXT);
+CREATE INDEX IF NOT EXISTS syslog_dev ON syslog(device_id, id);
 CREATE TABLE IF NOT EXISTS jobs(
   id INTEGER PRIMARY KEY, device_id INTEGER NOT NULL, action TEXT NOT NULL, status TEXT NOT NULL, created REAL, sent REAL, finished REAL,
   rc INTEGER, output TEXT, by TEXT, reboot INTEGER DEFAULT 0, snapshot TEXT, secret TEXT);
@@ -112,7 +115,9 @@ DEFAULTS = {"scan_interval_min": "60", "sync_interval_min": "15", "snmp_communit
             # Schwellwerte des Patchstands; 0 schaltet eine Prüfung ab
             "th_disk_warn": "85", "th_disk_bad": "92", "th_temp_warn": "80", "th_temp_bad": "95", "th_dtemp_warn": "55", "th_dtemp_bad": "65",
             "th_wear_warn": "90", "th_mem_warn": "0", "th_load_warn": "0",
-            "th_port_err": "100", "th_port_util": "90", "th_poe_util": "90"}
+            "th_port_err": "100", "th_port_util": "90", "th_poe_util": "90",
+            # Syslog-Empfang: ab Werk aus; Stufe 4 = Warnung und schlimmer aufheben, Stufe 2 = Kritisch und schlimmer melden
+            "syslog_enabled": "0", "syslog_port": "514", "syslog_min_sev": "4", "syslog_alert_sev": "2", "syslog_days": "7", "syslog_patterns": ""}
 
 
 def conn():
@@ -242,6 +247,7 @@ def delete_device(did):
     x("DELETE FROM reports WHERE device_id=?", (did,))
     x("DELETE FROM metrics WHERE device_id=?", (did,))
     x("DELETE FROM jobs WHERE device_id=?", (did,))
+    x("UPDATE syslog SET device_id=NULL WHERE device_id=?", (did,))
     x("UPDATE tasks SET device_id=NULL WHERE device_id=?", (did,))
     x("UPDATE backup_jobs SET device_id=NULL, manual=0 WHERE device_id=?", (did,))
     for w in q("SELECT id, aps FROM wlans"):

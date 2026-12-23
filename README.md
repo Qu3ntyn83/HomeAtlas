@@ -305,6 +305,17 @@ Backup-Fehler|/var/log/backup.log|ERROR|FATAL
 
 Ein Prozess, der nicht läuft, ist ein Problem wie eine volle Platte. Logtreffer sind Ereignisse: Gemeldet wird, was seit der letzten Meldung neu dazukam, sofort und je Muster höchstens einmal je Stunde; im Patchstand steht der Treffer einen Tag. Die Logs selbst bleiben auf dem Rechner, HomeAtlas bekommt nur die Zahl der Treffer und die letzte Zeile.
 
+### Syslog von Netzwerkgeräten
+
+Für Geräte, auf denen kein Melder laufen kann (Switches, Access Points, Firewall, NAS, USV), nimmt HomeAtlas Syslog per UDP an. Einschalten unter **System → Syslog-Empfang**, dann am Gerät als Syslog-Ziel die Adresse von HomeAtlas und den Port (Standard 514) eintragen.
+
+- Aufgehoben wird nur, was mindestens die eingestellte Stufe hat (Standard: Warnung), höchstens 30 Zeilen je Absender und Minute, 50.000 Zeilen insgesamt, für die eingestellte Zahl von Tagen (Standard 7).
+- Die Absender-Adresse bestimmt das Gerät. Zeilen unbekannter Absender stehen mit ihrer Adresse in der Liste.
+- Meldungen ab „Kritisch“ gehen als Nachricht raus, dazu alles, was auf ein eigenes Muster passt (`Name|Regex`), je Absender und Muster höchstens alle zehn Minuten.
+- Ansehen unter **Überwachung → Syslog** und im Gerätepanel.
+
+Das ist kein Log-Archiv. Firewall-Logs mit Zehntausenden Zeilen am Tag gehören in ein dafür gebautes Werkzeug.
+
 ### Switchports
 
 Die SNMP-Anbindung liest bei jedem Abgleich (Standard alle 15 Minuten) die Zähler der Ports und rechnet daraus Durchsatz, Auslastung und neue Übertragungsfehler. Im Gerätepanel des Switches stehen sie unter „Ports“, dazu das PoE-Budget, wenn der Switch es meldet.

@@ -228,6 +228,7 @@ Daten aus der OPNsense (beim Abgleich der Anbindung), abgeglichen mit der Dokume
 - **Switchports per SNMP:** je Port Durchsatz ein und aus, Auslastung, Übertragungsfehler seit dem letzten Abgleich, PoE; Gesamtbudget PoE. Probleme: Fehler über der Schwelle, Auslastung, PoE-Budget, und ein Port ohne Link, an dem laut Doku ein Gerät hängt. Verlauf des Durchsatzes für dokumentierte Ports
 - **Prozesse und Dienste:** Der Linux-Melder prüft benannte Prozesse (`WATCH_PROCS`) und systemd-Dienste (`WATCH_UNITS`); läuft einer nicht, ist das ein Problem
 - **Logmuster:** Kernel-Log auf Speichermangel und Plattenfehler, dazu eigene Muster für das Journal oder Logdateien (`/etc/homeatlas-report.logs`); Treffer gehen sofort als Nachricht raus und stehen einen Tag im Zustand
+- **Syslog-Empfang** (ab Werk aus) für Geräte ohne Melder: UDP, hebt nur ab einer einstellbaren Stufe auf (Standard: Warnung), ordnet Zeilen über die Absender-Adresse dem Gerät zu, begrenzte Aufbewahrung; kritische Meldungen und eigene Muster gehen als Nachricht raus. Kein Log-Archiv
 - Melder-Skripte für Linux (sh) und Windows (PowerShell 5.1), Abruf direkt von HomeAtlas, Einrichtung mit einem Befehl
 - API-Schlüssel mit dem Recht „Melden“: darf nur Berichte abliefern
 - ausbleibende Meldung ist selbst ein Problem; Benachrichtigung je neuem Problem

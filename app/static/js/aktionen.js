@@ -5,6 +5,7 @@ import {applyCam, bulkBar, fitView, renderTopo, toggleMulti} from './topologie.j
 import {thForm, closePanel, devOpts, deviceForm, linkForm, openForm, ppMap, ppN, ppSave, ppUsed, showDevice, showFloors, showLink, showRoom, vlanOpts} from './panel.js';
 import {fillNets, netFiltered, renderNets, staleList, vlanForm, wlanForm} from './racks-netze-funde.js';
 import {checkForm, monBody, monOpen} from './ueberwachung.js';
+import {syslogPanel} from './ueberwachung.js';
 import {jobAsk, jobOutput, SVC, TASKS, integForm, integPick, isLocal, patchPackages, publishForm, renderBackups, renderPatch, renderServices, renderTasks, svcForm, taskForm} from './dienste-patch-aufgaben.js';
 import {NOTI, loadAudit, loadBackups, loadKeys, loadNotifiers, loadSources, notiForm, renderSystem} from './system.js';
 import {ispForm, renderTypes, typeForm, uploadFiles} from './isp-typen.js';
@@ -37,6 +38,7 @@ Object.assign(ACT, {
   jobOut: d => jobOutput(+d.id, +d.dev),
   jobCancel: d => run(async () => { await api('POST', `/api/jobs/${d.id}/cancel`, {}); await load(true); renderPatch(true); }, 'Zurückgezogen'),
   dhUpdate: d => { const x = dev(+d.id); if (x && confirm(`Container „${x.name}“ über Dockhand auf das neue Abbild aktualisieren? Er startet dabei neu.`)) run(async () => { const r = await api('POST', '/api/jobs/dockhand', {device_id: x.id}); toast(`${r.device}: Update in Dockhand angestoßen`); }); },
+  syslogOpen: d => syslogPanel(d.id ? +d.id : 0),
   thEdit: d => thForm(d.id ? dev(+d.id) : null),
   mxRange: d => { ui.mxRange = d.r; if (ui.sel) showDevice(ui.sel, true); },
   svcFromDev: d => run(async () => { const s = await api('GET', '/api/services/suggest/' + d.id); svcForm({name: s.name, url: s.url, icon: s.icon, device_id: +d.id}); }),
