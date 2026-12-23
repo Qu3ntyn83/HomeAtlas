@@ -68,6 +68,81 @@ def build_ifaces(w):
     return sorted(ifaces, key=lambda i: i["idx"])
 
 
+STAT_OIDS = {"in": "1.3.6.1.2.1.31.1.1.1.6", "out": "1.3.6.1.2.1.31.1.1.1.10", "ein": "1.3.6.1.2.1.2.2.1.14", "eout": "1.3.6.1.2.1.2.2.1.20",
+             "din": "1.3.6.1.2.1.2.2.1.13", "dout": "1.3.6.1.2.1.2.2.1.19", "admin": "1.3.6.1.2.1.2.2.1.7",
+             "poe": "1.3.6.1.2.1.105.1.1.1.6", "poe_budget": "1.3.6.1.2.1.105.1.3.1.1.2", "poe_used": "1.3.6.1.2.1.105.1.3.1.1.4"}
+SPEED_MBPS = {"100M": 100, "1G": 1000, "2.5G": 2500, "5G": 5000, "10G": 10000, "25G": 25000, "40G": 40000}
+PORT_TH = {"port_err": 100, "port_util": 90, "poe_util": 90}      # Fehler je Abgleich, Auslastung in Prozent, PoE-Budget in Prozent
+
+
+def _num(v):
+    try:
+        return int(str(v).split()[0])
+    except (TypeError, ValueError, IndexError):
+        return None
+
+
+def port_stats(w, ifaces, prev, now, linked=None, th=None):
+    """Zähler eines Abgleichs gegen den vorigen rechnen. Gibt (ifaces mit Werten, neuer Zählerstand, Probleme, PoE) zurück.
+
+    prev: {"ts": zeit, "ports": {idx: {in, out, err, up}}} vom letzten Abgleich oder None.
+    linked: {portname: name der Gegenstelle} für Ports, an denen laut Doku etwas hängt.
+    Probleme: [(schlüssel, stufe, text)]. Ein Zähler, der kleiner geworden ist (Neustart, Überlauf), wird übersprungen.
+    """
+    th = {**PORT_TH, **(th or {})}
+    linked = linked or {}
+    dt = now - prev["ts"] if prev and prev.get("ts") else 0
+    old = (prev or {}).get("ports") or {}
+    stat, probs = {"ts": now, "ports": {}}, []
+    poe_on = {idx.split(".")[-1] for idx, v in (w.get("poe") or {}).items() if str(v).split("(")[0].strip() in ("3", "deliveringPower")}
+    for i in ifaces:
+        k = str(i["idx"])
+        cur = {"in": _num((w.get("in") or {}).get(k)), "out": _num((w.get("out") or {}).get(k)),
+               "err": sum(_num((w.get(x) or {}).get(k)) or 0 for x in ("ein", "eout")), "up": bool(i.get("up"))}
+        stat["ports"][k] = cur
+        adm = str((w.get("admin") or {}).get(k, "1")).split("(")[0].strip()
+        i["admin"] = adm in ("1", "up")
+        if w.get("poe"):
+            i["poe"] = k in poe_on
+        o = old.get(k)
+        peer = linked.get(i["name"]) or i.get("neighbor")
+        label = f"Port {i['name']}" + (f" ({i['alias']})" if i.get("alias") else "") + (f" zu {peer}" if peer else "")
+        if o and dt >= 30:
+            for d in ("in", "out"):
+                if cur[d] is not None and o.get(d) is not None and cur[d] >= o[d]:
+                    i[d + "_bps"] = round((cur[d] - o[d]) * 8 / dt)
+            if cur["err"] >= (o.get("err") or 0):
+                i["err"] = cur["err"] - (o.get("err") or 0)
+            mbps = SPEED_MBPS.get(i.get("speed"))
+            if mbps and (i.get("in_bps") is not None or i.get("out_bps") is not None):
+                i["util"] = round(max(i.get("in_bps") or 0, i.get("out_bps") or 0) / (mbps * 1e6) * 100, 1)
+            if th["port_err"] and (i.get("err") or 0) >= th["port_err"]:
+                probs.append((f"port:err:{i['name']}", "warn", f"{label}: {i['err']} Übertragungsfehler seit dem letzten Abgleich"))
+            if th["port_util"] and (i.get("util") or 0) >= th["port_util"]:
+                probs.append((f"port:util:{i['name']}", "warn", f"{label} ist zu {i['util']:.0f} % ausgelastet"))
+        # Link weg an einem Port, an dem laut Doku etwas hängt: gilt, bis der Link zurück ist
+        if not cur["up"] and i["admin"] and i["name"] in linked and o and (o.get("up") or o.get("lost")):
+            cur["lost"] = True
+            probs.append((f"port:down:{i['name']}", "bad", f"{label} hat keinen Link mehr"))
+    poe = None
+    budget = sum(_num(v) or 0 for v in (w.get("poe_budget") or {}).values())
+    if budget:
+        used = sum(_num(v) or 0 for v in (w.get("poe_used") or {}).values())
+        poe = {"budget_w": budget, "used_w": used, "pct": round(used / budget * 100)}
+        if th["poe_util"] and poe["pct"] >= th["poe_util"]:
+            probs.append(("port:poe", "warn", f"PoE-Budget zu {poe['pct']} % belegt ({used} von {budget} W)"))
+    seen, uniq = set(), []
+    for p in probs:
+        if p[0] not in seen:
+            seen.add(p[0])
+            uniq.append(p)
+    return ifaces, stat, uniq, poe
+
+
+def port_problems(meta):
+    return [tuple(p) for p in (meta or {}).get("port_problems") or []]
+
+
 def sync_snmp(integ):
     if not shutil.which("snmpwalk"):
         raise RuntimeError("snmpwalk ist nicht installiert")
@@ -94,6 +169,11 @@ def sync_snmp(integ):
         except Exception:
             w[k] = {}
     ifaces = build_ifaces(w)
+    for k, o in STAT_OIDS.items():
+        try:
+            w[k] = _walk(host, com, o) if ifaces else {}
+        except Exception:
+            w[k] = {}
     sysname, descr = w["sys"].get("5.0", ""), w["sys"].get("1.0", "")
     dev = db.one("SELECT * FROM devices WHERE id=?", (integ.get("device_id") or 0,)) or \
         db.one("SELECT * FROM devices WHERE ip=?", (host,))
@@ -101,8 +181,40 @@ def sync_snmp(integ):
         did = db.insert("devices", {"name": sysname or host, "ip": host, "type": "switch", "vlan_id": vlan_for_ip(host)})
         dev = db.one("SELECT * FROM devices WHERE id=?", (did,))
     db.update("integrations", integ["id"], {"device_id": dev["id"]})
-    meta = {**(dev["meta"] or {}), "ifaces": ifaces, "sysdescr": descr}
-    upd = {"meta": meta, "status": "online", "last_seen": db.now()}
+    now = db.now()
+    old_meta = dev["meta"] or {}
+    linked = {}
+    for ln in db.q("SELECT l.a_id, l.b_id, l.a_port, l.b_port, a.name an, b.name bn FROM links l JOIN devices a ON a.id=l.a_id JOIN devices b ON b.id=l.b_id "
+                   "WHERE l.a_id=? OR l.b_id=?", (dev["id"], dev["id"])):
+        port, peer = (ln["a_port"], ln["bn"]) if ln["a_id"] == dev["id"] else (ln["b_port"], ln["an"])
+        if port:
+            linked[port] = peer
+    st = db.settings()
+    th = {k: v for k, v in ((k, _num(st.get("th_" + k))) for k in PORT_TH) if v is not None}
+    ifaces, stat, probs, poe = port_stats(w, ifaces, old_meta.get("ifstat"), now, linked, th)
+    meta = {**old_meta, "ifaces": ifaces, "sysdescr": descr, "ifstat": stat, "port_problems": [list(p) for p in probs]}
+    if poe:
+        meta["poe"] = poe
+    else:
+        meta.pop("poe", None)
+    cur = {k: t for k, lvl, t in probs}
+    told = set(old_meta.get("port_told") or [])
+    from .. import alarm, metrics, monitor
+    if not alarm.in_maintenance(dev, now):
+        for k in sorted(set(cur) - told):
+            monitor.queue(f"🔌 {dev['name']}: {cur[k]}", monitor.area_of(dev), "down")
+        meta["port_told"] = sorted(cur)
+    if meta.get("report_ack"):
+        ack = {k: v for k, v in meta["report_ack"].items() if not k.startswith("port:") or k in cur}
+        meta["report_ack"] = ack
+        if not ack:
+            meta.pop("report_ack")
+    with db.conn() as c_:                              # Verlauf nur für Ports, an denen laut Doku oder LLDP etwas hängt
+        rows = [(dev["id"], f"port:{i['name']}:{d}", int(now), 0, round(i[d + "_bps"] / 1e6, 3), round(i[d + "_bps"] / 1e6, 3))
+                for i in ifaces if (i["name"] in linked or i.get("neighbor")) for d in ("in", "out") if i.get(d + "_bps") is not None][:metrics.MAX_KEYS]
+        if rows:
+            c_.executemany("INSERT INTO metrics(device_id,key,ts,res,v,vmax) VALUES(?,?,?,?,?,?)", rows)
+    upd = {"meta": meta, "status": "online", "last_seen": now}
     if not dev.get("hostname") and sysname:
         upd["hostname"] = sysname
     if not dev.get("model") and descr:
@@ -112,7 +224,8 @@ def sync_snmp(integ):
     label = sysname or descr[:40] or host
     if not ifaces:
         return f"{label} · antwortet, meldet aber keine Netzwerk-Ports"
-    return f"{label} · {len(ifaces)} Ports, {sum(1 for i in ifaces if i.get('neighbor'))} LLDP-Nachbarn, {made} neue Kabel"
+    return f"{label} · {len(ifaces)} Ports, {sum(1 for i in ifaces if i.get('neighbor'))} LLDP-Nachbarn, {made} neue Kabel" + \
+        (f" · {len(probs)} auffällig" if probs else "") + (f" · PoE {poe['used_w']}/{poe['budget_w']} W" if poe else "")
 
 
 def apply_lldp(dev_id, ifaces):

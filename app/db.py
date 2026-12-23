@@ -111,7 +111,8 @@ DEFAULTS = {"scan_interval_min": "60", "sync_interval_min": "15", "snmp_communit
             "src_endoflife": "0", "src_registry": "0",
             # Schwellwerte des Patchstands; 0 schaltet eine Prüfung ab
             "th_disk_warn": "85", "th_disk_bad": "92", "th_temp_warn": "80", "th_temp_bad": "95", "th_dtemp_warn": "55", "th_dtemp_bad": "65",
-            "th_wear_warn": "90", "th_mem_warn": "0", "th_load_warn": "0"}
+            "th_wear_warn": "90", "th_mem_warn": "0", "th_load_warn": "0",
+            "th_port_err": "100", "th_port_util": "90", "th_poe_util": "90"}
 
 
 def conn():

@@ -225,6 +225,7 @@ Daten aus der OPNsense (beim Abgleich der Anbindung), abgeglichen mit der Dokume
 - **Updates per Klick (Linux):** Im Patchstand „Einspielen“ und „Neu starten“. Der Melder holt den Auftrag mit seiner nächsten Meldung ab, führt ihn aus und meldet Ergebnis und Ausgabe zurück. Nur mit Freigabe auf dem Rechner selbst (`ALLOW_UPDATE=1`, `ALLOW_REBOOT=1`), nur als Admin, mit Eintrag im Schreibprotokoll
 - Neustart nach dem Update je Gerät einstellbar (Standard: nur melden); bei Proxmox-Gästen auf Wunsch vorher ein Snapshot
 - **Dockhand:** Anbindung liest, für welche Container ein neues Abbild bereitsteht; mit Freigabe stößt HomeAtlas das Update in Dockhand an
+- **Switchports per SNMP:** je Port Durchsatz ein und aus, Auslastung, Übertragungsfehler seit dem letzten Abgleich, PoE; Gesamtbudget PoE. Probleme: Fehler über der Schwelle, Auslastung, PoE-Budget, und ein Port ohne Link, an dem laut Doku ein Gerät hängt. Verlauf des Durchsatzes für dokumentierte Ports
 - Melder-Skripte für Linux (sh) und Windows (PowerShell 5.1), Abruf direkt von HomeAtlas, Einrichtung mit einem Befehl
 - API-Schlüssel mit dem Recht „Melden“: darf nur Berichte abliefern
 - ausbleibende Meldung ist selbst ein Problem; Benachrichtigung je neuem Problem

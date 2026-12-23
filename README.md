@@ -288,6 +288,12 @@ Die Grenzen für Platte, Arbeitsspeicher, Last, Temperaturen und SSD-Verschleiß
 
 Als Problem gelten: Sicherheitsupdates, ausstehender Neustart, Platte ab 85 % (ab 92 % dringend), fehlgeschlagene Dienste, SMART-Fehler, defekte Sektoren, ein Pool oder RAID, der nicht in Ordnung ist, zu warme Platten, eine um mehr als zwei Minuten falsche Uhr und eine Meldung, die länger als das Doppelte des Abstands ausbleibt. Für jedes neu aufgetretene Problem geht einmal eine Benachrichtigung raus.
 
+### Switchports
+
+Die SNMP-Anbindung liest bei jedem Abgleich (Standard alle 15 Minuten) die Zähler der Ports und rechnet daraus Durchsatz, Auslastung und neue Übertragungsfehler. Im Gerätepanel des Switches stehen sie unter „Ports“, dazu das PoE-Budget, wenn der Switch es meldet.
+
+Als Problem gelten: mehr als 100 Übertragungsfehler seit dem letzten Abgleich, Auslastung ab 90 %, PoE-Budget ab 90 % belegt und ein Port ohne Link, an dem laut Doku (Verbindung mit Portangabe) ein Gerät hängt. Die Grenzen stehen unter **Patchstand → Schwellwerte**. Für Ports mit dokumentierter Verbindung oder LLDP-Nachbar gibt es einen Verlauf des Durchsatzes.
+
 ### Updates per Klick
 
 HomeAtlas greift weiterhin nicht selbst auf die Rechner zu. Der Klick im Patchstand legt einen Auftrag ab; der Linux-Melder holt ihn mit seiner nächsten Meldung ab, spielt die Updates ein (`apt-get dist-upgrade`, `dnf upgrade`, `zypper update`, `apk upgrade`, `pacman -Syu`) und meldet Ergebnis und Ausgabe zurück.

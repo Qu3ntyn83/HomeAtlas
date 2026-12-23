@@ -11,6 +11,7 @@ function fact(k, v) { return v ? `<dt>${k}</dt><dd>${v}</dd>` : ''; }
 
 // ------------------------------------------------------------ Schwellwerte (allgemein in den Einstellungen, je Gerät in meta.thresholds)
 const TH0 = {disk_warn: 85, disk_bad: 92, temp_warn: 80, temp_bad: 95, dtemp_warn: 55, dtemp_bad: 65, wear_warn: 90, mem_warn: 0, load_warn: 0};
+const TH_NET = [['port_err', 'Switchport: Übertragungsfehler je Abgleich ab', '100'], ['port_util', 'Switchport: Auslastung ab (%)', '90'], ['poe_util', 'Switch: PoE-Budget belegt ab (%)', '90']];
 const TH_FIELDS = [['disk', 'Platte belegt', '%'], ['mem', 'Arbeitsspeicher belegt', '%'], ['load', 'Last', '%'], ['temp', 'Temperatur im Rechner', '°C'], ['dtemp', 'Temperatur einer Platte', '°C'], ['wear', 'SSD-Lebensdauer verbraucht', '%']];
 const thGlobal = () => Object.fromEntries(Object.keys(TH0).map(k => [k, (S.settings || {})['th_' + k] != null && (S.settings || {})['th_' + k] !== '' ? +S.settings['th_' + k] : TH0[k]]));
 function thOf(d) { const g = thGlobal(), own = ((d || {}).meta || {}).thresholds || {}; return Object.fromEntries(Object.keys(g).map(k => [k, own[k] != null ? +own[k] : g[k]])); }
@@ -21,9 +22,10 @@ function thForm(d) {
   const fields = TH_FIELDS.map(([k, label, unit]) => { const one = !(k + '_bad' in TH0);
     const f = s => [k + '_' + s, `${label}: ${s === 'warn' ? 'Hinweis' : 'dringend'} ab (${unit})`, 'number', d ? 'allgemein: ' + (g[k + '_' + s] || 'aus') : '0 = aus'];
     return one ? f('warn') : [f('warn'), f('bad')]; });
-  openForm(d ? 'Schwellwerte für ' + esc(d.name) : 'Schwellwerte', fields, own, async v => {
+  const net = d ? {} : Object.fromEntries(TH_NET.map(([k, , def]) => [k, (S.settings || {})['th_' + k] ?? def]));
+  openForm(d ? 'Schwellwerte für ' + esc(d.name) : 'Schwellwerte', d ? fields : [...fields, ...TH_NET.map(([k, l]) => [k, l, 'number', '0 = aus'])], d ? own : {...own, ...net}, async v => {
     if (d) { await api('PUT', `/api/devices/${d.id}/thresholds`, v); await load(true); showDevice(d.id); }
-    else { await api('POST', '/api/settings/save', Object.fromEntries(Object.entries(v).map(([k, x]) => ['th_' + k, x === '' || x == null ? TH0[k] : x]))); await load(true); hook.closePanel(); if (hook.renderPatch) hook.renderPatch(true); }
+    else { await api('POST', '/api/settings/save', Object.fromEntries(Object.entries(v).map(([k, x]) => ['th_' + k, x === '' || x == null ? (TH0[k] ?? (TH_NET.find(t => t[0] === k) || [])[2] ?? 0) : x]))); await load(true); hook.closePanel(); if (hook.renderPatch) hook.renderPatch(true); }
   }, '', !!d);
   $('form', panel).insertAdjacentHTML('afterbegin', `<p class="muted" style="margin-top:0;font-size:13px">${d ? 'Leere Felder übernehmen den allgemeinen Wert. 0 schaltet die Prüfung für dieses Gerät ab.' : 'Gilt für alle Rechner mit Melder. 0 schaltet eine Prüfung ab. Einzelne Geräte können im Gerätepanel abweichen.'}</p>`);
 }
@@ -31,11 +33,12 @@ function thForm(d) {
 // ------------------------------------------------------------ Verlauf der Kennzahlen eines Geräts
 const MX = {};                                               // je Gerät und Zeitraum: {at, data}
 const mxName = k => k === 'load' ? ['Last', '%'] : k === 'mem' ? ['Arbeitsspeicher', '%'] : k === 'temp' ? ['Temperatur', '°C']
-  : k.startsWith('disk:') ? ['Belegt ' + k.slice(5), '%'] : k.startsWith('dtemp:') ? ['Platte ' + k.slice(6), '°C'] : [k, ''];
+  : k.startsWith('disk:') ? ['Belegt ' + k.slice(5), '%'] : k.startsWith('dtemp:') ? ['Platte ' + k.slice(6), '°C']
+  : k.startsWith('port:') ? ['Port ' + k.slice(5).replace(/:in$/, ' eingehend').replace(/:out$/, ' ausgehend'), 'Mbit/s'] : [k, ''];
 const mxOrder = k => (k === 'load' ? 0 : k === 'mem' ? 1 : k === 'temp' ? 2 : k.startsWith('disk:') ? 3 : 4) + k;
 function mxChart(key, pts, from, to) {
   const [name, unit] = mxName(key), W = 300, H = 46, vals = pts.map(p => p[2]);
-  const top = unit === '%' && key !== 'load' ? 100 : Math.max(10, Math.ceil(Math.max(...vals) * 1.15 / 5) * 5);
+  const top = unit === '%' && key !== 'load' ? 100 : unit === 'Mbit/s' ? Math.max(1, Math.max(...vals) * 1.15) : Math.max(10, Math.ceil(Math.max(...vals) * 1.15 / 5) * 5);
   const X = t => ((t - from) / Math.max(1, to - from) * W).toFixed(1), Y = v => (H - 2 - Math.min(v, top) / top * (H - 6)).toFixed(1);
   const line = pts.map((p, i) => (i ? 'L' : 'M') + X(p[0]) + ' ' + Y(p[1])).join('');
   const peak = pts.some(p => p[2] > p[1] + 0.5) ? `<path class="mxpk" d="${pts.map((p, i) => (i ? 'L' : 'M') + X(p[0]) + ' ' + Y(p[2])).join('')}"/>` : '';
@@ -183,7 +186,7 @@ function showDevice(id, keep) {
     fact('Arbeitsspeicher', hw.ram_mb ? (hw.ram_mb >= 1024 ? (hw.ram_mb / 1024).toFixed(hw.ram_mb % 1024 > 100 ? 1 : 0).replace('.', ',') + ' GB' : hw.ram_mb + ' MB') : '') + '</dl>' +
     (hw.disks || []).map(k => `<div class="rowl" style="flex-wrap:wrap"><span class="mono">${esc(k.name)}</span><span>${esc(k.model || (k.rota ? 'Festplatte' : 'SSD'))}</span><span class="muted" style="margin-left:auto;font-size:12px">${k.size_gb ? k.size_gb + ' GB · ' : ''}${k.rota ? 'HDD' : 'SSD'}${k.serial ? ' · <span class="mono">' + esc(k.serial) + '</span>' : ''}</span></div>`).join('') +
     (hw.nics || []).map(k => `<div class="rowl"><span class="mono">${esc(k.name)}</span><span class="mono muted" style="font-size:12px">${esc(k.mac || '')}</span><span class="muted" style="margin-left:auto;font-size:12px">${k.speed ? (k.speed >= 1000 ? k.speed / 1000 + ' Gbit/s' : k.speed + ' Mbit/s') : ''}</span></div>`).join('');
-  if (rp) h += `<h3 class="mxh">Verlauf<span class="seg">${[['24h', '24 Std.'], ['7d', '7 Tage'], ['30d', '30 Tage'], ['1y', '1 Jahr']].map(([k, l]) => `<button class="btn sm${(ui.mxRange || '24h') === k ? ' on' : ''}" data-act="mxRange" data-r="${k}" aria-pressed="${(ui.mxRange || '24h') === k}">${l}</button>`).join('')}</span></h3><div id="mx">${mxHtml(id)}</div>`;
+  if (rp || (d.meta || {}).ifstat) h += `<h3 class="mxh">Verlauf<span class="seg">${[['24h', '24 Std.'], ['7d', '7 Tage'], ['30d', '30 Tage'], ['1y', '1 Jahr']].map(([k, l]) => `<button class="btn sm${(ui.mxRange || '24h') === k ? ' on' : ''}" data-act="mxRange" data-r="${k}" aria-pressed="${(ui.mxRange || '24h') === k}">${l}</button>`).join('')}</span></h3><div id="mx">${mxHtml(id)}</div>`;
   h += `<h3>Notizen</h3>` + ((d.memo || '').trim() ? `<div class="memo">${esc(d.memo.trim())}</div>` : '<span class="muted" style="font-size:13px">keine</span>') +
     `<div class="acts"><button class="btn sm" data-act="editMemo" data-id="${id}">${(d.memo || '').trim() ? 'Bearbeiten' : 'Notiz schreiben'}</button>` +
     ((d.memo || '').trim() ? `<button class="btn sm" data-act="memoToggle" data-id="${id}" aria-pressed="${d.memo_show ? 'true' : 'false'}">${d.memo_show ? 'Auf der Karte ausblenden' : 'Auf der Karte einblenden'}</button>` : '') + '</div>';
@@ -216,7 +219,13 @@ function showDevice(id, keep) {
     const vbyvid = x => S.vlans.find(vv => String(vv.vid) === String(x));
     h += `<h3>Ports (${m.ifaces.filter(i => i.up).length}/${m.ifaces.length} aktiv)</h3><div class="ports">` +
       m.ifaces.map((i, n) => { const pv = vbyvid(i.pvid); return `<div class="${i.up ? 'up' : ''}${i.neighbor ? ' nb' : ''}" style="${pv ? 'border-color:' + esc(pv.color) : ''}" ` +
-        `title="${esc(i.name)}${i.alias ? ' · ' + esc(i.alias) : ''}${i.pvid ? ' · PVID ' + esc(i.pvid) : ''}${i.up ? ' · ' + esc(i.speed) : ''}${i.neighbor ? ' → ' + esc(i.neighbor) : ''}">${n + 1}</div>`; }).join('') + '</div>';
+        `title="${esc(i.name)}${i.alias ? ' · ' + esc(i.alias) : ''}${i.pvid ? ' · PVID ' + esc(i.pvid) : ''}${i.up ? ' · ' + esc(i.speed) : ''}${i.neighbor ? ' → ' + esc(i.neighbor) : ''}${i.util != null ? ' · ' + String(i.util).replace('.', ',') + ' % ausgelastet' : ''}${i.err ? ' · ' + i.err + ' Fehler' : ''}${i.poe ? ' · PoE' : ''}${i.admin === false ? ' · abgeschaltet' : ''}">${n + 1}</div>`; }).join('') + '</div>';
+    const bps = v => v == null ? '–' : v >= 1e9 ? (v / 1e9).toFixed(2).replace('.', ',') + ' Gbit/s' : v >= 1e6 ? (v / 1e6).toFixed(1).replace('.', ',') + ' Mbit/s' : Math.round(v / 1e3) + ' kbit/s';
+    const pp = m.port_problems || [], busy = m.ifaces.filter(i => i.up && (i.in_bps != null || i.out_bps != null)).sort((a, b) => Math.max(b.in_bps || 0, b.out_bps || 0) - Math.max(a.in_bps || 0, a.out_bps || 0));
+    if (pp.length) h += pp.map(p => `<div class="rowl"><span class="dot ${p[1] === 'bad' ? 'offline' : 'warn'}"></span><span>${esc(p[2])}</span></div>`).join('');
+    if (m.poe) h += `<div class="rowl"><span>PoE</span><span style="margin-left:auto" class="lv ${m.poe.pct >= 90 ? 'warn' : ''}">${m.poe.used_w} von ${m.poe.budget_w} W (${m.poe.pct} %)</span></div>`;
+    if (busy.length) h += `<details class="portstat"${busy.length <= 8 ? ' open' : ''}><summary>Durchsatz seit dem letzten Abgleich (${busy.length} Ports)</summary><table class="t"><thead><tr><th>Port</th><th>ein</th><th>aus</th><th>Last</th><th>Fehler</th></tr></thead><tbody>` +
+      busy.map(i => `<tr><td class="mono">${esc(i.name)}${i.alias ? `<div class="muted" style="font-size:11.5px">${esc(i.alias)}</div>` : ''}</td><td>${bps(i.in_bps)}</td><td>${bps(i.out_bps)}</td><td class="${(i.util || 0) >= 90 ? 'lv warn' : ''}">${i.util != null ? String(i.util).replace('.', ',') + ' %' : '–'}</td><td class="${i.err ? 'lv warn' : 'muted'}">${i.err || 0}</td></tr>`).join('') + '</tbody></table></details>';
     const nb = m.ifaces.filter(i => i.neighbor && i.neighbor !== 'free');
     if (nb.length) h += '<div style="margin-top:8px">' + nb.map(i => `<div class="rowl"><span class="mono">${esc(i.name)}</span><span class="muted">→</span>${esc(i.neighbor)}` +
       `<span class="pill" style="margin-left:auto">${esc(i.speed)}</span></div>`).join('') + '</div>';
@@ -252,7 +261,7 @@ function showDevice(id, keep) {
     `<span class="muted mono" style="margin-left:auto">${esc(k.ip || '')}</span></div>`).join('');
   const st = keep ? panel.scrollTop : 0;
   openPanel(h, 'device'); panel.scrollTop = st;
-  if (rp) mxLoad(id);
+  if (rp || (d.meta || {}).ifstat) mxLoad(id);
   document.querySelectorAll('.card').forEach(n => n.classList.toggle('sel', +n.dataset.id === id));
   focusSel();
 }
