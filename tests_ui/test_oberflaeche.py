@@ -230,3 +230,16 @@ def test_geraet_zeigt_hardware_zustand_und_inventar(ui, lab):
     text = page.locator("#panel").text_content()
     for part in ("SMART-Fehler", "ZFS-Pool", "degraded", "61 °C", "Xeon E-2236", "12 Kerne", "64 GB", "4000 GB"):
         assert part in text, part
+
+
+def test_geraet_zeigt_verlauf_und_wechselt_den_zeitraum(ui, lab):
+    for mem in (40, 44):
+        ui.app.api.post("/api/report", json={"host": "host", "device_id": lab["Host"], "interval_min": 5, "mem_pct": mem, "load": {"pct": 7}})
+    page = ui.go("topo")
+    ui.reload_state()
+    page.evaluate("HA.ACT.show({id: %d})" % lab["Host"])
+    page.wait_for_function("document.querySelector('#mx') && !document.querySelector('#mx').textContent.includes('Lade')")
+    assert page.locator("#mx svg").count() >= 1 or "zu wenige Werte" in page.locator("#mx").text_content()
+    page.click('#panel button[data-act="mxRange"][data-r="7d"]')
+    page.wait_for_function("document.querySelector('#panel button[data-r=\"7d\"]').getAttribute('aria-pressed') === 'true'")
+    page.wait_for_function("!document.querySelector('#mx').textContent.includes('Lade')")

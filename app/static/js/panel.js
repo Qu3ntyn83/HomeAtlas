@@ -9,6 +9,38 @@ function openPanel(html, mode) { panel.innerHTML = html; panel.hidden = false; u
 const closeBtn = '<button class="x" data-act="close" aria-label="Schließen">×</button>';
 function fact(k, v) { return v ? `<dt>${k}</dt><dd>${v}</dd>` : ''; }
 
+// ------------------------------------------------------------ Verlauf der Kennzahlen eines Geräts
+const MX = {};                                               // je Gerät und Zeitraum: {at, data}
+const mxName = k => k === 'load' ? ['Last', '%'] : k === 'mem' ? ['Arbeitsspeicher', '%'] : k === 'temp' ? ['Temperatur', '°C']
+  : k.startsWith('disk:') ? ['Belegt ' + k.slice(5), '%'] : k.startsWith('dtemp:') ? ['Platte ' + k.slice(6), '°C'] : [k, ''];
+const mxOrder = k => (k === 'load' ? 0 : k === 'mem' ? 1 : k === 'temp' ? 2 : k.startsWith('disk:') ? 3 : 4) + k;
+function mxChart(key, pts, from, to) {
+  const [name, unit] = mxName(key), W = 300, H = 46, vals = pts.map(p => p[2]);
+  const top = unit === '%' && key !== 'load' ? 100 : Math.max(10, Math.ceil(Math.max(...vals) * 1.15 / 5) * 5);
+  const X = t => ((t - from) / Math.max(1, to - from) * W).toFixed(1), Y = v => (H - 2 - Math.min(v, top) / top * (H - 6)).toFixed(1);
+  const line = pts.map((p, i) => (i ? 'L' : 'M') + X(p[0]) + ' ' + Y(p[1])).join('');
+  const peak = pts.some(p => p[2] > p[1] + 0.5) ? `<path class="mxpk" d="${pts.map((p, i) => (i ? 'L' : 'M') + X(p[0]) + ' ' + Y(p[2])).join('')}"/>` : '';
+  const last = pts[pts.length - 1][1], hi = Math.max(...vals), lo = Math.min(...pts.map(p => p[1]));
+  const f = v => String(Math.round(v * 10) / 10).replace('.', ',');
+  return `<div class="mxc"><div class="mxt"><span>${esc(name)}</span><b>${f(last)} ${unit}</b><span class="muted">min ${f(lo)} · max ${f(hi)}</span></div>` +
+    `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="${esc(name)}: zuletzt ${f(last)} ${unit}, höchstens ${f(hi)} ${unit}">` +
+    `<path class="mxa" d="${line}L${X(pts[pts.length - 1][0])} ${H}L${X(pts[0][0])} ${H}Z"/>${peak}<path class="mxl" d="${line}"/></svg></div>`;
+}
+function mxHtml(id) {
+  const c = MX[id + '|' + (ui.mxRange || '24h')];
+  if (!c) return '<p class="muted" style="font-size:13px;margin:0">Lade …</p>';
+  const keys = Object.keys(c.data.series).filter(k => c.data.series[k].length > 1).sort((a, b) => mxOrder(a).localeCompare(mxOrder(b), 'de', {numeric: true}));
+  if (!keys.length) return '<p class="muted" style="font-size:13px;margin:0">Noch zu wenige Werte. Der Verlauf beginnt mit der zweiten Meldung des Melders.</p>';
+  return keys.map(k => mxChart(k, c.data.series[k], c.data.from, c.data.to)).join('');
+}
+async function mxLoad(id, force) {
+  const r = ui.mxRange || '24h', key = id + '|' + r, c = MX[key];
+  if (c && !force && Date.now() - c.at < 60000) return;
+  try { MX[key] = {at: Date.now(), data: await api('GET', `/api/metrics/${id}?range=${r}`)}; } catch (e) { return; }
+  const box = $('#mx', panel);
+  if (box && ui.sel === id && (ui.mxRange || '24h') === r) box.innerHTML = mxHtml(id);
+}
+
 // Räume, die irgendwo vorkommen: an Geräten, Racks oder schon mit Etage gespeichert
 const knownRooms = () => [...new Set([...allRooms(), ...(S.rooms || []).map(r => r.name)])].sort((a, b) => a.localeCompare(b));
 const floorSelect = name => `<select data-room="${esc(name)}" class="floorsel inp"${ro() ? ' disabled' : ''}><option value="">${NOFLOOR}</option>` +
@@ -125,6 +157,7 @@ function showDevice(id, keep) {
     fact('Arbeitsspeicher', hw.ram_mb ? (hw.ram_mb >= 1024 ? (hw.ram_mb / 1024).toFixed(hw.ram_mb % 1024 > 100 ? 1 : 0).replace('.', ',') + ' GB' : hw.ram_mb + ' MB') : '') + '</dl>' +
     (hw.disks || []).map(k => `<div class="rowl" style="flex-wrap:wrap"><span class="mono">${esc(k.name)}</span><span>${esc(k.model || (k.rota ? 'Festplatte' : 'SSD'))}</span><span class="muted" style="margin-left:auto;font-size:12px">${k.size_gb ? k.size_gb + ' GB · ' : ''}${k.rota ? 'HDD' : 'SSD'}${k.serial ? ' · <span class="mono">' + esc(k.serial) + '</span>' : ''}</span></div>`).join('') +
     (hw.nics || []).map(k => `<div class="rowl"><span class="mono">${esc(k.name)}</span><span class="mono muted" style="font-size:12px">${esc(k.mac || '')}</span><span class="muted" style="margin-left:auto;font-size:12px">${k.speed ? (k.speed >= 1000 ? k.speed / 1000 + ' Gbit/s' : k.speed + ' Mbit/s') : ''}</span></div>`).join('');
+  if (rp) h += `<h3 class="mxh">Verlauf<span class="seg">${[['24h', '24 Std.'], ['7d', '7 Tage'], ['30d', '30 Tage'], ['1y', '1 Jahr']].map(([k, l]) => `<button class="btn sm${(ui.mxRange || '24h') === k ? ' on' : ''}" data-act="mxRange" data-r="${k}" aria-pressed="${(ui.mxRange || '24h') === k}">${l}</button>`).join('')}</span></h3><div id="mx">${mxHtml(id)}</div>`;
   h += `<h3>Notizen</h3>` + ((d.memo || '').trim() ? `<div class="memo">${esc(d.memo.trim())}</div>` : '<span class="muted" style="font-size:13px">keine</span>') +
     `<div class="acts"><button class="btn sm" data-act="editMemo" data-id="${id}">${(d.memo || '').trim() ? 'Bearbeiten' : 'Notiz schreiben'}</button>` +
     ((d.memo || '').trim() ? `<button class="btn sm" data-act="memoToggle" data-id="${id}" aria-pressed="${d.memo_show ? 'true' : 'false'}">${d.memo_show ? 'Auf der Karte ausblenden' : 'Auf der Karte einblenden'}</button>` : '') + '</div>';
@@ -193,6 +226,7 @@ function showDevice(id, keep) {
     `<span class="muted mono" style="margin-left:auto">${esc(k.ip || '')}</span></div>`).join('');
   const st = keep ? panel.scrollTop : 0;
   openPanel(h, 'device'); panel.scrollTop = st;
+  if (rp) mxLoad(id);
   document.querySelectorAll('.card').forEach(n => n.classList.toggle('sel', +n.dataset.id === id));
   focusSel();
 }

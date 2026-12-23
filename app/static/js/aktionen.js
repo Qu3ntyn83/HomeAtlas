@@ -31,6 +31,7 @@ Object.assign(ACT, {
   patchDrop: d => { if (confirm(`Meldungen von „${d.host}“ verwerfen? Meldet sich der Rechner wieder, erscheint er erneut.`)) run(async () => { await api('DELETE', '/api/reports/' + d.id); renderPatch(true); }, 'Verworfen'); },
   svcMode: d => { ui.svcMode = d.m; try { localStorage.setItem('homeatlas.svcmode', ui.svcMode); } catch (e) { /* gilt bis zum Neuladen */ } renderServices(true); },
   svcNew: () => svcForm({}),
+  mxRange: d => { ui.mxRange = d.r; if (ui.sel) showDevice(ui.sel, true); },
   svcFromDev: d => run(async () => { const s = await api('GET', '/api/services/suggest/' + d.id); svcForm({name: s.name, url: s.url, icon: s.icon, device_id: +d.id}); }),
   svcCand: d => run(async () => { await api('POST', '/api/services/from-devices', {ids: [+d.id]}); await load(true); renderServices(true); }),
   svcCandAll: () => run(async () => { const r = await api('POST', '/api/services/from-devices', {ids: SVC.candidates.map(c => c.device_id)}); toast(`${r.created} Dienste angelegt`); await load(true); renderServices(true); }),

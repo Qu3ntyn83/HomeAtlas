@@ -217,6 +217,7 @@ Daten aus der OPNsense (beim Abgleich der Anbindung), abgeglichen mit der Dokume
 - **Linux-Melder im Minutentakt:** Platten, Last, Speicher und Dienste alle 5 Minuten; die Paketliste einmal am Tag
 - **Hardware-Zustand:** SMART je Platte (Fehler, defekte Sektoren, SSD-Verschleiß, Temperatur), ZFS-Pools, Linux-RAID, wärmster Fühler; Probleme erscheinen im Patchstand und gehen als Nachricht raus
 - **Hardware-Inventar** im Gerätepanel: Hersteller, Modell, Seriennummer, Mainboard, BIOS, Prozessor, Arbeitsspeicher, Platten und Netzwerkkarten mit Seriennummer und MAC
+- **Verlauf** im Gerätepanel: Last, Arbeitsspeicher, Plattenbelegung und Temperaturen als Graph über 24 Stunden, 7 Tage, 30 Tage oder ein Jahr; ältere Werte werden zu Stunden- und Tageswerten verdichtet (Mittel und Höchstwert)
 - Melder-Skripte für Linux (sh) und Windows (PowerShell 5.1), Abruf direkt von HomeAtlas, Einrichtung mit einem Befehl
 - API-Schlüssel mit dem Recht „Melden“: darf nur Berichte abliefern
 - ausbleibende Meldung ist selbst ein Problem; Benachrichtigung je neuem Problem

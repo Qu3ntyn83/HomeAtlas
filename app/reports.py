@@ -203,6 +203,8 @@ def store(rep, device_id=None):
     if rep["os"] and not dev.get("os"):
         patch["os"] = rep["os"]
     db.update("devices", dev["id"], patch)
+    from . import metrics
+    metrics.record(dev["id"], rep, now)
     return {"ok": True, "matched": True, "device": dev["name"], "problems": [t for _, _, t in problems(meta["report"], now)]}
 
 
