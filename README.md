@@ -288,6 +288,17 @@ Die Grenzen für Platte, Arbeitsspeicher, Last, Temperaturen und SSD-Verschleiß
 
 Als Problem gelten: Sicherheitsupdates, ausstehender Neustart, Platte ab 85 % (ab 92 % dringend), fehlgeschlagene Dienste, SMART-Fehler, defekte Sektoren, ein Pool oder RAID, der nicht in Ordnung ist, zu warme Platten, eine um mehr als zwei Minuten falsche Uhr und eine Meldung, die länger als das Doppelte des Abstands ausbleibt. Für jedes neu aufgetretene Problem geht einmal eine Benachrichtigung raus.
 
+### Updates per Klick
+
+HomeAtlas greift weiterhin nicht selbst auf die Rechner zu. Der Klick im Patchstand legt einen Auftrag ab; der Linux-Melder holt ihn mit seiner nächsten Meldung ab, spielt die Updates ein (`apt-get dist-upgrade`, `dnf upgrade`, `zypper update`, `apk upgrade`, `pacman -Syu`) und meldet Ergebnis und Ausgabe zurück.
+
+- **Freigabe auf dem Rechner:** in `/etc/homeatlas-report.conf` `ALLOW_UPDATE=1` eintragen, für den Neustart zusätzlich `ALLOW_REBOOT=1`. Ohne den Eintrag führt der Melder nichts aus, egal was HomeAtlas schickt. Er kennt nur diese zwei Aktionen.
+- **Auslösen** darf nur ein Admin in der Oberfläche, kein API-Schlüssel. Jeder Auftrag steht im Schreibprotokoll.
+- **Neustart:** Standard ist, dass ein nötiger Neustart nur gemeldet wird („Neustart steht aus“) und einen eigenen Knopf hat. Je Gerät lässt sich merken, dass nach dem Update bei Bedarf neu gestartet wird.
+- **Snapshot:** Bei Gästen aus einer Proxmox-Anbindung legt HomeAtlas auf Wunsch vorher einen Snapshot an (Recht `VM.Snapshot` am Token). Schlägt der Snapshot fehl, gibt es keinen Auftrag.
+- **Container** aktualisiert HomeAtlas nicht selbst, sondern über die Anbindung **Dockhand**: Sie liest, für welche Container ein neues Abbild bereitsteht, und stößt mit dem Haken „Updates auslösen erlauben“ das Update in Dockhand an. Dockhand selbst und HomeAtlas sind ausgenommen.
+- Firmware von OPNsense, NAS und UniFi wird nicht per Klick eingespielt.
+
 ### Schreiben: Pi-hole und „Dienst veröffentlichen“
 
 Mit dem Haken „Lokale DNS-Einträge anlegen und löschen erlauben“ in der Pi-hole-Anbindung kann HomeAtlas A- und CNAME-Einträge in Pi-hole anlegen und löschen. Pi-hole lässt das mit einem App-Passwort nur zu, wenn dort `webserver.api.app_sudo` eingeschaltet ist. Jede Änderung steht unter **System → Protokoll**. Zeilen, die in Pi-hole mehrere Namen enthalten, fasst HomeAtlas nicht an.

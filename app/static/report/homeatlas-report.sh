@@ -7,13 +7,15 @@
 #   Entfernen:              sh homeatlas-report.sh --uninstall
 #
 # Für den Plattenzustand braucht es smartmontools (smartctl); ohne das Paket fehlt nur dieser Teil.
+# Updates per Klick aus HomeAtlas: nur, wenn hier ALLOW_UPDATE=1 (und für den Neustart ALLOW_REBOOT=1) in der
+# Konfiguration steht. Der Melder kennt genau diese zwei Aktionen und führt nichts anderes aus.
 # Der Schlüssel braucht in HomeAtlas nur das Recht „Melden“. Er steht in /etc/homeatlas-report.conf (nur root lesbar).
 # Das Skript ändert nichts am System: Es liest, was der Paketmanager bereits weiß. Mit REFRESH=1 in der
 # Konfiguration holt es vorher die Paketlisten (apt-get update, dnf makecache …).
 # Gemeldet wird alle INTERVAL_MIN Minuten (Standard 5): Platten, Last, Speicher, Dienste. Die Paketliste ist teurer und
 # wird nur alle PKG_H Stunden (Standard 24) neu geprüft; dazwischen schickt der Melder den gemerkten Stand mit.
 # Exitcode 0 = gesendet, 1 = Senden fehlgeschlagen, 2 = Konfiguration fehlt.
-VERSION="linux-1.2"
+VERSION="linux-1.3"
 CACHE="${HOMEATLAS_CACHE:-/var/cache/homeatlas-report}"
 CONF="${HOMEATLAS_CONF:-/etc/homeatlas-report.conf}"
 SELF_DST="/usr/local/sbin/homeatlas-report"
@@ -27,8 +29,14 @@ install_self() {
   [ -n "$1" ] && [ -n "$2" ] || { echo "Aufruf: $0 --install <URL> <Schlüssel> [Minuten]" >&2; exit 2; }
   MIN="${3:-5}"
   case "$MIN" in ''|*[!0-9]*|0) echo "Minuten muss eine Zahl ab 1 sein." >&2; exit 2 ;; esac
+  # Freigaben einer früheren Einrichtung bleiben erhalten
+  AU=0; AR=0
+  if [ -r "$CONF" ]; then
+    grep -q '^ALLOW_UPDATE=1' "$CONF" && AU=1
+    grep -q '^ALLOW_REBOOT=1' "$CONF" && AR=1
+  fi
   umask 077
-  printf 'URL="%s"\nTOKEN="%s"\nINTERVAL_MIN=%s\nPKG_H=24\nREFRESH=0\n' "${1%/}" "$2" "$MIN" > "$CONF"
+  printf 'URL="%s"\nTOKEN="%s"\nINTERVAL_MIN=%s\nPKG_H=24\nREFRESH=0\n# Updates und Neustart per Klick aus HomeAtlas erlauben (1 = ja)\nALLOW_UPDATE=%s\nALLOW_REBOOT=%s\n' "${1%/}" "$2" "$MIN" "$AU" "$AR" > "$CONF"
   cp "$0" "$SELF_DST" && chmod 755 "$SELF_DST"
   if have systemctl && [ -d /etc/systemd/system ]; then
     printf '[Unit]\nDescription=HomeAtlas-Melder\nAfter=network-online.target\n\n[Service]\nType=oneshot\nExecStart=%s\n' "$SELF_DST" > /etc/systemd/system/homeatlas-report.service
@@ -217,24 +225,86 @@ HW="$(printf '{"vendor":"%s","model":"%s","serial":"%s","board":"%s","bios":"%s"
   "$(dmi sys_vendor)" "$(dmi product_name)" "$(dmi product_serial)" "$(dmi board_name)" "$(dmi bios_version)" "$CPU" "${CPUS:-null}" "${RAM_MB:-null}" "$(jstr "$VIRT")" "$HWDISKS" "$NICS")"
 HEALTH="$(printf '{"smart":[%s],"pools":[%s],"temp":%s}' "$SMART" "$POOLS" "${TEMP:-null}")"
 
-JSON="$(printf '{"host":"%s","ips":[%s],"os":"%s","kernel":"%s","agent":"%s","interval_min":%s,"now":%s,"updates":{"manager":"%s","total":%s,"security":%s,"reboot":%s,"error":"%s","checked":%s,"packages":[%s]},"disks":[%s],"failed_units":[%s],"load":{"pct":%s},"mem_pct":%s,"uptime_h":%s,"health":%s,"hw":%s}' \
+# Was dieser Rechner auf Zuruf aus HomeAtlas tun darf: nur mit Freigabe in der Konfiguration, nur als root
+CAN_U=false; CAN_R=false
+if [ "$(id -u)" = 0 ]; then
+  [ "$ALLOW_UPDATE" = 1 ] && case "$MGR" in apt|dnf|yum|zypper|apk|pacman) CAN_U=true ;; esac
+  [ "$ALLOW_REBOOT" = 1 ] && CAN_R=true
+fi
+
+JSON="$(printf '{"host":"%s","ips":[%s],"os":"%s","kernel":"%s","agent":"%s","interval_min":%s,"now":%s,"updates":{"manager":"%s","total":%s,"security":%s,"reboot":%s,"error":"%s","checked":%s,"packages":[%s]},"disks":[%s],"failed_units":[%s],"load":{"pct":%s},"mem_pct":%s,"uptime_h":%s,"health":%s,"hw":%s,"can":{"update":%s,"reboot":%s}}' \
   "$(esc "$HOST")" "$IPS" "$(esc "$OS")" "$(esc "$KERNEL")" "$VERSION" "$INTERVAL_MIN" "$NOW" \
-  "$MGR" "${TOTAL:-null}" "${SEC:-null}" "$REBOOT" "$(esc "$UERR")" "$CHECKED" "$PKGS" "$DISKS" "$UNITS" "${LOAD:-null}" "${MEM:-null}" "${UPH:-null}" "$HEALTH" "$HW")"
+  "$MGR" "${TOTAL:-null}" "${SEC:-null}" "$REBOOT" "$(esc "$UERR")" "$CHECKED" "$PKGS" "$DISKS" "$UNITS" "${LOAD:-null}" "${MEM:-null}" "${UPH:-null}" "$HEALTH" "$HW" "$CAN_U" "$CAN_R")"
 
 if [ -n "$DRY" ]; then printf '%s\n' "$JSON"; exit 0; fi
 
 # Bei kurzem Abstand lohnt langes Wiederholen nicht: die nächste Meldung kommt ohnehin gleich
 if [ "$INTERVAL_MIN" -lt 60 ]; then TRIES=2; WAIT=10; else TRIES=3; WAIT=20; fi
-n=0
-while [ $n -lt $TRIES ]; do
+post() {  # post <Pfad> <JSON>  → Antwort auf stdout
   if have curl; then
-    RES="$(printf '%s' "$JSON" | curl -fsS -m 30 -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data-binary @- "$URL/api/report" 2>&1)" && { echo "$RES"; exit 0; }
+    printf '%s' "$2" | curl -fsS -m 30 -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data-binary @- "$URL$1" 2>&1
   elif have wget; then
-    RES="$(wget -q -T 30 -O - --header="Authorization: Bearer $TOKEN" --header='Content-Type: application/json' --post-data="$JSON" "$URL/api/report" 2>&1)" && { echo "$RES"; exit 0; }
+    wget -q -T 30 -O - --header="Authorization: Bearer $TOKEN" --header='Content-Type: application/json' --post-data="$2" "$URL$1" 2>&1
   else
-    echo "Weder curl noch wget gefunden." >&2; exit 1
+    echo "Weder curl noch wget gefunden." >&2; return 127
   fi
+}
+
+SENT=""; n=0
+while [ $n -lt $TRIES ]; do
+  RES="$(post /api/report "$JSON")" && { SENT=1; break; }
   n=$((n + 1)); [ $n -lt $TRIES ] && sleep $((n * WAIT))
 done
-echo "Senden an $URL fehlgeschlagen: $RES" >&2
-exit 1
+if [ -z "$SENT" ]; then echo "Senden an $URL fehlgeschlagen: $RES" >&2; exit 1; fi
+echo "$RES"
+
+# ---- Auftrag aus HomeAtlas: Updates einspielen oder neu starten. Nur die zwei fest eingebauten Aktionen, nur mit Freigabe.
+[ -n "$HOMEATLAS_NOJOB" ] && exit 0
+J="$(printf '%s' "$RES" | sed -n 's/.*"job": *{\([^}]*\)}.*/\1/p')"
+[ -z "$J" ] && exit 0
+jf() { printf '%s' "$J" | tr ',' '\n' | sed -n "s/^ *\"$1\": *\"\{0,1\}\([^\"]*\)\"\{0,1\} *\$/\1/p" | head -n 1; }
+J_ID="$(jf id)"; J_ACT="$(jf action)"; J_REBOOT="$(jf reboot)"; J_SECRET="$(jf secret)"
+case "$J_ID" in ''|*[!0-9]*) exit 0 ;; esac
+case "$J_SECRET" in *[!0-9a-f]*) exit 0 ;; esac
+result() {  # result <Code> <Text>
+  T="$(printf '%s' "$2" | tail -c 6000 | tr -d '\000-\011\013-\037' | sed 's/\\/\\\\/g; s/"/\\"/g' | awk '{printf "%s\\n", $0}')"
+  post /api/report/job "$(printf '{"id":%s,"secret":"%s","rc":%s,"output":"%s"}' "$J_ID" "$J_SECRET" "$1" "$T")" >/dev/null || echo "Ergebnis des Auftrags ließ sich nicht melden." >&2
+}
+do_update() {
+  if have apt-get; then
+    DEBIAN_FRONTEND=noninteractive; export DEBIAN_FRONTEND
+    apt-get update -q && apt-get -y -q -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold dist-upgrade
+  elif have dnf; then dnf -y upgrade
+  elif have yum; then yum -y update
+  elif have zypper; then zypper -n update
+  elif have apk; then apk update && apk upgrade
+  elif have pacman; then pacman -Syu --noconfirm
+  else echo "kein unterstützter Paketmanager gefunden"; return 3
+  fi
+}
+needs_reboot() {
+  if [ -f /var/run/reboot-required ] || [ -f /run/reboot-needed ]; then return 0; fi
+  if have needs-restarting; then needs-restarting -r >/dev/null 2>&1 || return 0; fi
+  return 1
+}
+if [ "$(id -u)" != 0 ]; then result 126 "Der Melder läuft nicht als root."; exit 0; fi
+case "$J_ACT" in
+  update)
+    if [ "$ALLOW_UPDATE" != 1 ]; then result 126 "Updates per Klick sind auf diesem Rechner nicht freigegeben (ALLOW_UPDATE=1 in $CONF)."; exit 0; fi
+    OUT="$(do_update 2>&1)"; RC=$?
+    [ -n "$CACHE" ] && [ -f "$CACHE/updates" ] && : > "$CACHE/updates"          # gemerkten Paketstand verwerfen
+    RB=""
+    if [ $RC = 0 ] && [ "$J_REBOOT" = true ] && [ "$ALLOW_REBOOT" = 1 ] && needs_reboot; then RB=1; OUT="$OUT
+Neustart nötig: der Rechner startet in einer Minute neu."; fi
+    result $RC "$OUT"
+    HOMEATLAS_NOJOB=1 sh "$0" --full >/dev/null 2>&1          # neuen Stand sofort melden
+    [ -n "$RB" ] && { shutdown -r +1 "Neustart nach Updates (HomeAtlas)" >/dev/null 2>&1 || reboot; }
+    ;;
+  reboot)
+    if [ "$ALLOW_REBOOT" != 1 ]; then result 126 "Neustart per Klick ist auf diesem Rechner nicht freigegeben (ALLOW_REBOOT=1 in $CONF)."; exit 0; fi
+    result 0 "Der Rechner startet in einer Minute neu."
+    shutdown -r +1 "Neustart (HomeAtlas)" >/dev/null 2>&1 || reboot
+    ;;
+  *) result 2 "Unbekannte Aktion: $J_ACT" ;;
+esac
+exit 0

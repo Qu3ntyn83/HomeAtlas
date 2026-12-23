@@ -222,6 +222,9 @@ Daten aus der OPNsense (beim Abgleich der Anbindung), abgeglichen mit der Dokume
 - **Wartung:** Gerät für 1, 4 oder 24 Stunden in Wartung setzen; in der Zeit geht für das Gerät und alles, was darauf läuft, keine Nachricht raus. Besteht ein Problem danach noch, kommt die Nachricht dann
 - **Quittieren:** Ein Problem im Patchstand zur Kenntnis nehmen; es zählt nicht mehr als Handlungsbedarf und erzeugt keine Aufgabe, bis es verschwindet
 - **Bestätigung vor dem Alarm:** Bei Meldern im Minutentakt muss ein Problem in zwei Meldungen hintereinander stehen; eine Platte, die um die Schwelle pendelt, meldet nur einmal. SMART-Fehler, Pool-Fehler und stumme Melder warten nicht
+- **Updates per Klick (Linux):** Im Patchstand „Einspielen“ und „Neu starten“. Der Melder holt den Auftrag mit seiner nächsten Meldung ab, führt ihn aus und meldet Ergebnis und Ausgabe zurück. Nur mit Freigabe auf dem Rechner selbst (`ALLOW_UPDATE=1`, `ALLOW_REBOOT=1`), nur als Admin, mit Eintrag im Schreibprotokoll
+- Neustart nach dem Update je Gerät einstellbar (Standard: nur melden); bei Proxmox-Gästen auf Wunsch vorher ein Snapshot
+- **Dockhand:** Anbindung liest, für welche Container ein neues Abbild bereitsteht; mit Freigabe stößt HomeAtlas das Update in Dockhand an
 - Melder-Skripte für Linux (sh) und Windows (PowerShell 5.1), Abruf direkt von HomeAtlas, Einrichtung mit einem Befehl
 - API-Schlüssel mit dem Recht „Melden“: darf nur Berichte abliefern
 - ausbleibende Meldung ist selbst ein Problem; Benachrichtigung je neuem Problem

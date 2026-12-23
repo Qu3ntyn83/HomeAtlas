@@ -74,6 +74,9 @@ CREATE TABLE IF NOT EXISTS services(
   pinned INTEGER DEFAULT 1, sort INTEGER DEFAULT 0, source TEXT DEFAULT 'manual', meta TEXT DEFAULT '{}');
 CREATE TABLE IF NOT EXISTS reports(
   id INTEGER PRIMARY KEY, device_id INTEGER, host TEXT, ips TEXT, received REAL, data TEXT);
+CREATE TABLE IF NOT EXISTS jobs(
+  id INTEGER PRIMARY KEY, device_id INTEGER NOT NULL, action TEXT NOT NULL, status TEXT NOT NULL, created REAL, sent REAL, finished REAL,
+  rc INTEGER, output TEXT, by TEXT, reboot INTEGER DEFAULT 0, snapshot TEXT, secret TEXT);
 CREATE TABLE IF NOT EXISTS metrics(
   device_id INTEGER NOT NULL, key TEXT NOT NULL, ts INTEGER NOT NULL, res INTEGER NOT NULL DEFAULT 0, v REAL, vmax REAL);
 CREATE INDEX IF NOT EXISTS metrics_dev ON metrics(device_id, key, ts);
@@ -237,6 +240,7 @@ def delete_device(did):
     x("UPDATE services SET device_id=NULL WHERE device_id=?", (did,))
     x("DELETE FROM reports WHERE device_id=?", (did,))
     x("DELETE FROM metrics WHERE device_id=?", (did,))
+    x("DELETE FROM jobs WHERE device_id=?", (did,))
     x("UPDATE tasks SET device_id=NULL WHERE device_id=?", (did,))
     x("UPDATE backup_jobs SET device_id=NULL, manual=0 WHERE device_id=?", (did,))
     for w in q("SELECT id, aps FROM wlans"):

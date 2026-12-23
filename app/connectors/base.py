@@ -27,6 +27,12 @@ KINDS = {
                        "Docker-Socket. Dafür muss in der docker-compose.yml unter volumes die Zeile "
                        "„- /var/run/docker.sock:/var/run/docker.sock:ro“ stehen (in der aktuellen Vorlage enthalten). "
                        "Für andere Hosts die Adresse einer freigegebenen Docker-API oder eines docker-socket-proxy eintragen."},
+    "dockhand": {"label": "Dockhand", "fields": [
+        ["url", "Adresse von Dockhand (http://dockhand:3000)"], ["token", "API-Token (dh_…)", "", "password"],
+        ["control", "Updates auslösen erlauben", "", "check"]],
+        "help": "HomeAtlas liest aus Dockhand, für welche Container ein neues Abbild bereitsteht, und zeigt das im Patchstand. "
+                "Mit dem Haken lässt sich das Update eines Containers aus HomeAtlas anstoßen; ausgeführt wird es von Dockhand. "
+                "Das Token erzeugst du in Dockhand unter Profil → API tokens. Ohne Anmeldung in Dockhand bleibt das Feld leer."},
     "snmp": {"label": "SNMP v2c", "fields": [["host", "Host/IP"], ["community", "Community", "public", "password"]]},
     "opnsense": {"label": "OPNsense", "fields": [
         ["host", "Host/IP oder URL (https://firewall:8443)"], ["port", "Port der Weboberfläche (80 = ohne TLS)", "443"], ["key", "API-Key"],
