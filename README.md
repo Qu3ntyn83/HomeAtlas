@@ -282,6 +282,8 @@ Der Linux-Melder liest außerdem den Zustand der Hardware: SMART je Platte (daf�
 
 Aus den Meldungen entsteht ein **Verlauf**: Last, Arbeitsspeicher, Plattenbelegung und Temperaturen stehen im Gerätepanel als Graph. Einzelwerte bleiben 48 Stunden, Stundenwerte 30 Tage, Tageswerte gut ein Jahr.
 
+Die Grenzen für Platte, Arbeitsspeicher, Last, Temperaturen und SSD-Verschleiß stellst du unter **Patchstand → Schwellwerte** ein, abweichend je Gerät im Gerätepanel. Die Zahlen unten sind die Werte ab Werk.
+
 Als Problem gelten: Sicherheitsupdates, ausstehender Neustart, Platte ab 85 % (ab 92 % dringend), fehlgeschlagene Dienste, SMART-Fehler, defekte Sektoren, ein Pool oder RAID, der nicht in Ordnung ist, zu warme Platten, eine um mehr als zwei Minuten falsche Uhr und eine Meldung, die länger als das Doppelte des Abstands ausbleibt. Für jedes neu aufgetretene Problem geht einmal eine Benachrichtigung raus.
 
 ### Schreiben: Pi-hole und „Dienst veröffentlichen“

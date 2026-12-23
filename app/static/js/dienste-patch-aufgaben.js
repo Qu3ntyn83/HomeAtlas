@@ -2,7 +2,7 @@
 import {hook, ui} from './zustand.js';
 import {$, PASSIVE, S, TYPES, ago, api, dev, esc, load, main, panel, ro, stamp, svcIcon, toast} from './kern.js';
 import {comboize} from './auswahl.js';
-import {closeBtn, devOpts, openForm, openPanel} from './panel.js';
+import {closeBtn, devOpts, openForm, openPanel, thLvl, thOf} from './panel.js';
 // ------------------------------------------------------------ Anbindungen
 // ------------------------------------------------------------ Dienste und Namen
 let SVC = null; let svcGen = 0; ui.svcMode = (() => { try { return localStorage.getItem('homeatlas.svcmode') || 'tiles'; } catch (e) { return 'tiles'; } })();
@@ -96,7 +96,7 @@ async function renderPatch(keep) {
     if (x.updates == null) return '<span class="muted">unbekannt</span>';
     return x.updates ? `<b class="lv ${x.security ? 'bad' : 'warn'}">${x.updates}</b>${x.security ? ` <span class="lv bad">davon ${x.security} Sicherheit</span>` : ''}` : '<span class="lv ok">aktuell</span>'; };
   const disk = r => { const ds = ((r.report || {}).disks || []).slice().sort((a, b) => b.used_pct - a.used_pct); if (!ds.length) return '<span class="muted">–</span>';
-    return `<span class="lv ${ds[0].used_pct >= 92 ? 'bad' : ds[0].used_pct >= 85 ? 'warn' : ''}" title="${esc(ds.map(d => d.mount + ' ' + d.used_pct + ' %').join(' · '))}">${ds[0].used_pct} %</span> <span class="muted mono" style="font-size:11.5px">${esc(ds[0].mount)}</span>`; };
+    return `<span class="lv ${thLvl(ds[0].used_pct, thOf(dev(r.id)).disk_warn, thOf(dev(r.id)).disk_bad)}" title="${esc(ds.map(d => d.mount + ' ' + d.used_pct + ' %').join(' · '))}">${ds[0].used_pct} %</span> <span class="muted mono" style="font-size:11.5px">${esc(ds[0].mount)}</span>`; };
   const row = r => `<tr><td><span class="dot ${r.level === 'bad' ? 'offline' : r.level === 'warn' ? 'warn' : 'online'}"></span></td>` +
     `<td><a href="#" data-act="show" data-id="${r.id}">${esc(r.name)}</a><div class="muted" style="font-size:11.5px">${esc(r.os || TYPES[r.type] || '')}</div></td>` +
     `<td>${upd(r)}${r.report && r.report.updates ? ` <button class="btn sm" data-act="patchPk" data-id="${r.id}">Liste</button>` : ''}</td>` +
@@ -104,7 +104,7 @@ async function renderPatch(keep) {
     `<td>${r.problems.filter(x => !/^(security|updates|reboot|disk:)/.test(x.key)).map(x => `<div class="svcnote${x.level === 'bad' ? ' bad' : ''}">${esc(x.text)}</div>`).join('')}</td>` +
     `<td class="muted" style="white-space:nowrap">${r.report ? 'vor ' + since(r.report.received) : 'Anbindung'}</td></tr>`;
   const base = location.origin;
-  let h = `<div class="page"><div class="bar"><h2>Patchstand</h2><button class="btn" data-act="patchRefresh">Aktualisieren</button></div>` +
+  let h = `<div class="page"><div class="bar"><h2>Patchstand</h2><button class="btn" data-act="patchRefresh">Aktualisieren</button>${ro() ? '' : '<button class="btn" data-act="thEdit">Schwellwerte</button>'}</div>` +
     `<div class="ins-grid">${[['Handlungsbedarf', p.counts.bad, 'bad'], ['Hinweise', p.counts.warn, 'warn'], ['In Ordnung', p.counts.ok, 'ok'], ['Ohne Stand', p.unknown.length, '']].map(([l, v, c]) => `<div class="ins-card"><span class="muted">${l}</span><strong class="lv ${v ? c : ''}">${v}</strong></div>`).join('')}</div>`;
   if (p.rows.length) h += `<div class="box" style="overflow-x:auto"><table class="t svct"><thead><tr><th></th><th>Gerät</th><th>Updates</th><th>Neustart</th><th>Platte</th><th>Sonstiges</th><th>Stand</th></tr></thead><tbody>${p.rows.map(row).join('')}</tbody></table></div>`;
   if (p.orphans.length) h += `<h3 class="faint" style="margin-top:24px">Melder ohne Gerät (${p.orphans.length})</h3><div class="box">${p.orphans.map(o => `<div class="rowl" style="flex-wrap:wrap"><b>${esc(o.host)}</b><span class="mono muted">${esc((o.ips || []).join(', '))}</span><span class="muted">vor ${since(o.received)}</span>` +

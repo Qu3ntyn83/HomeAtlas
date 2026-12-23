@@ -119,5 +119,22 @@ class ReportTests(unittest.TestCase):
         self.assertEqual((old["health"], old["hw"]), ({"smart": [], "pools": [], "temp": None}, None))
 
 
+    def test_thresholds_global_and_per_device(self):
+        now = int(db.now())
+        reports.store(reports.normalize({**REP, "updates": {"total": 0}, "failed_units": [], "mem_pct": 91, "now": now,
+                                         "disks": [{"mount": "/", "used_pct": 88, "size_gb": 100}]}, now))
+        keys = lambda: {k: lvl for k, lvl, _ in reports.problems(*(lambda m: (m["report"], now, reports.thresholds(m)))(db.one("SELECT meta FROM devices WHERE id=?", (self.dev,))["meta"]))}  # noqa: E731
+        self.assertEqual(keys(), {"disk:/": "warn"})                       # ab Werk: 85 Hinweis, Speicher ungeprüft
+        db.x("INSERT OR REPLACE INTO settings(key,value) VALUES('th_mem_warn','90')")
+        db.x("INSERT OR REPLACE INTO settings(key,value) VALUES('th_disk_warn','90')")
+        self.assertEqual(keys(), {"mem": "warn"})
+        r = reports.put_thresholds(self.dev, {"disk_warn": 80, "disk_bad": 85, "mem_warn": 0, "temp_warn": ""})
+        self.assertEqual((r["thresholds"]["disk_bad"], r["thresholds"]["mem_warn"], r["thresholds"]["temp_warn"]), (85, 0, 80))
+        self.assertEqual(keys(), {"disk:/": "bad"})                        # Gerät strenger bei der Platte, Speicher für dieses Gerät aus
+        self.assertTrue(any("88 % voll" in t for _, t in self.sent))       # die neue Schwelle löst die Nachricht sofort aus
+        reports.put_thresholds(self.dev, {})
+        self.assertNotIn("thresholds", db.one("SELECT meta FROM devices WHERE id=?", (self.dev,))["meta"])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -22,7 +22,7 @@ def derived(now=None):
     out = []
     for d in db.q("SELECT id, name, type, meta FROM devices"):
         meta = d.get("meta") or {}
-        for key, lvl, text in reports.problems(meta.get("report"), now):
+        for key, lvl, text in reports.problems(meta.get("report"), now, reports.thresholds(meta)):
             what = {"security": "Sicherheitsupdates einspielen", "updates": "Updates einspielen", "reboot": "Neustart einplanen",
                     "units": "Fehlgeschlagene Dienste prüfen", "stale": "Melder prüfen", "skew": "Uhrzeit prüfen",
                     "update_error": "Paketverwaltung prüfen"}.get(key, "Platz schaffen" if key.startswith("disk:") else "Prüfen")
