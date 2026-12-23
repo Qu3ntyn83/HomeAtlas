@@ -284,6 +284,8 @@ Aus den Meldungen entsteht ein **Verlauf**: Last, Arbeitsspeicher, Plattenbelegu
 
 Die Grenzen für Platte, Arbeitsspeicher, Last, Temperaturen und SSD-Verschleiß stellst du unter **Patchstand → Schwellwerte** ein, abweichend je Gerät im Gerätepanel. Die Zahlen unten sind die Werte ab Werk.
 
+**Wartung und Quittieren:** Im Gerätepanel lässt sich ein Gerät für 1, 4 oder 24 Stunden in Wartung setzen. In der Zeit geht für das Gerät und alles, was darauf läuft, keine Nachricht raus; der Zustand wird weiter erfasst. Im Patchstand lässt sich ein Problem quittieren: Es zählt dann nicht mehr als Handlungsbedarf, bis es verschwindet. Bei Meldern im Minutentakt geht ein Problem erst raus, wenn es in zwei Meldungen hintereinander steht.
+
 Als Problem gelten: Sicherheitsupdates, ausstehender Neustart, Platte ab 85 % (ab 92 % dringend), fehlgeschlagene Dienste, SMART-Fehler, defekte Sektoren, ein Pool oder RAID, der nicht in Ordnung ist, zu warme Platten, eine um mehr als zwei Minuten falsche Uhr und eine Meldung, die länger als das Doppelte des Abstands ausbleibt. Für jedes neu aufgetretene Problem geht einmal eine Benachrichtigung raus.
 
 ### Schreiben: Pi-hole und „Dienst veröffentlichen“

@@ -1,6 +1,6 @@
 // HomeAtlas – Seitenpanel: Gerät, Verbindung, Formulare.
 import {ACT, hook, ui} from './zustand.js';
-import {$, KINDS, LK, MONDOT, NOFLOOR, NOROOM, PASSIVE, S, SPEED_W, TYPES, addrsOf, ago, allRooms, api, dev, dropRoomPos, esc, floorKey, floorOf, floorsSorted, icon, iconUrl, isNet, isNever, kidsOf, lkName, lkOf, load, onShelf, panel, ro, roomEntry, roomOf, run, shelfOf, ssidsOf, svcIcon, toast, topOf, typeOpts, vlan, vtag, wlan} from './kern.js';
+import {$, KINDS, LK, MONDOT, NOFLOOR, NOROOM, PASSIVE, S, SPEED_W, TYPES, addrsOf, ago, allRooms, api, dev, dropRoomPos, esc, floorKey, floorOf, floorsSorted, icon, iconUrl, isNet, isNever, kidsOf, lkName, lkOf, load, onShelf, panel, ro, roomEntry, roomOf, run, shelfOf, ssidsOf, svcIcon, toast, topOf, typeOpts, vlan, vtag, wlan, stamp} from './kern.js';
 import {comboize} from './auswahl.js';
 import {bundleKind, focusSel, updSection} from './topologie.js';
 // ------------------------------------------------------------ Panel
@@ -155,6 +155,11 @@ function showDevice(id, keep) {
   const ci = d.integration_id && (S.integrations || []).find(x => x.id === d.integration_id);
   if (!ro() && ci && ci.enabled && /^(1|true|on|yes)$/i.test(String((ci.config || {}).control || '')) && ((ci.kind === 'docker' && /^ctr\//.test(d.ext_id || '')) || (ci.kind === 'proxmox' && /^guest\//.test(d.ext_id || ''))))
     h += `<h3>Steuern</h3><div class="acts" style="margin-top:0">${d.status === 'online' ? `<button class="btn" data-act="ctl" data-id="${d.id}" data-a="restart">Neu starten</button><button class="btn" data-act="ctl" data-id="${d.id}" data-a="stop">${ci.kind === 'proxmox' ? 'Herunterfahren' : 'Stoppen'}</button>` : `<button class="btn" data-act="ctl" data-id="${d.id}" data-a="start">Starten</button>`}</div>`;
+  const mu = (d.meta || {}).maint_until > Date.now() / 1000 ? d.meta.maint_until : 0, mpar = !mu && par && (par.meta || {}).maint_until > Date.now() / 1000 ? par : null;
+  if (!PASSIVE.has(d.type) && d.type !== 'group' && (!ro() || mu || mpar)) h += `<h3>Wartung</h3><div class="rowl" style="flex-wrap:wrap;gap:6px">` +
+    (mu ? `<b class="lv warn">in Wartung bis ${stamp(mu)}</b><span class="muted" style="font-size:12.5px">keine Nachrichten für dieses Gerät und was darauf läuft</span>`
+      : mpar ? `<span class="lv warn">in Wartung über ${esc(mpar.name)} bis ${stamp(mpar.meta.maint_until)}</span>` : '<span class="muted" style="font-size:12.5px">Während der Wartung gehen keine Nachrichten raus.</span>') +
+    (ro() ? '' : `<span style="margin-left:auto;display:flex;gap:6px">${mu ? `<button class="btn sm" data-act="maint" data-id="${id}" data-h="0">Beenden</button>` : [1, 4, 24].map(n => `<button class="btn sm" data-act="maint" data-id="${id}" data-h="${n}">${n} Std.</button>`).join('')}</span>`) + '</div>';
   const rp = (d.meta || {}).report, th = thOf(d);
   if (rp) h += `<h3 class="mxh">Zustand <span class="muted" style="font-weight:400;text-transform:none;letter-spacing:0">laut Melder, ${ago(rp.received)}</span>${ro() ? '' : `<span class="seg"><button class="btn sm" data-act="thEdit" data-id="${id}">Schwellwerte${(d.meta || {}).thresholds ? ' ●' : ''}</button></span>`}</h3>` +
     `<div class="rowl"><span>Updates</span><b style="margin-left:auto" class="lv ${rp.security ? 'bad' : rp.updates ? 'warn' : 'ok'}">${rp.updates == null ? 'unbekannt' : rp.updates ? rp.updates + (rp.security ? ` (${rp.security} Sicherheit)` : '') : 'aktuell'}</b></div>` +

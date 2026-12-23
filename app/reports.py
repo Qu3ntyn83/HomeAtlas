@@ -190,17 +190,28 @@ def problems(r, now, th=None):
     return out
 
 
-def _tell(dev, meta, now):
-    """Neu aufgetretene Probleme einmal melden; verschwundene wieder freigeben."""
-    from . import monitor
+def _tell(dev, meta, now, counted=False):
+    """Neu aufgetretene Probleme einmal melden; verschwundene wieder freigeben.
+    counted: der Aufruf kommt von einer neuen Meldung (dann zählt die Bestätigung mit), sonst vom Minutentakt des Planers."""
+    from . import alarm, monitor
     r = meta.get("report") or {}
     cur = {k: t for k, lvl, t in problems(r, now, thresholds(meta)) if lvl == "bad" or k in ("reboot",)}
+    alarm.prune_ack(meta, {k for k, _, _ in problems(r, now, thresholds(meta))})
+    fast = (r.get("interval_min") or 1440) <= alarm.FAST_MIN
+    if counted:
+        ready = alarm.confirm(meta, set(cur), fast)
+    else:
+        seen = meta.get("report_seen") or {}
+        ready = {k for k in cur if not fast or seen.get(k, 0) >= alarm.CONFIRM or k.startswith(alarm.URGENT)}
+    if alarm.in_maintenance(dev, now):                      # in Wartung: nichts melden, nichts als gemeldet merken
+        return meta
     told = set(meta.get("report_told") or [])
-    for k in cur.keys() - told:
+    hold = alarm.still_told(meta, set(cur), fast)            # fehlt erst kurz: noch nicht als behoben werten
+    for k in sorted(ready - told):
         monitor.queue(f"🩺 {dev['name']}: {cur[k]}", monitor.area_of(dev), "down")
-    if told - cur.keys() and "stale" in told and "stale" not in cur:
+    if "stale" in told and "stale" not in cur:
         monitor.queue(f"✅ {dev['name']}: meldet sich wieder", monitor.area_of(dev), "up")
-    meta["report_told"] = sorted(cur)
+    meta["report_told"] = sorted((told & set(cur)) | ready | hold)
     return meta
 
 
@@ -220,7 +231,7 @@ def store(rep, device_id=None):
     meta["report"] = summary(rep, now)
     if rep.get("hw"):
         meta["inventory"] = {**rep["hw"], "seen": now}
-    patch = {"meta": _tell(dev, meta, now)}
+    patch = {"meta": _tell(dev, meta, now, counted=True)}
     hw = rep.get("hw") or {}                                 # Doku füllen, aber nichts überschreiben, was schon dasteht
     if hw.get("model") and not dev.get("model") and not hw.get("virt"):
         patch["model"] = " ".join(x for x in (hw.get("vendor"), hw["model"]) if x)[:120]
@@ -275,21 +286,26 @@ def patchstate():
     """Eine Zeile je Gerät mit bekanntem Stand, dazu Geräte ohne Stand und Melder ohne Gerät."""
     from . import sources, types, updates
     now = db.now()
+    from . import alarm
     rows, unknown, st = [], [], db.settings()
-    for d in db.q("SELECT id, name, type, os, ip, status, parent_id, meta FROM devices ORDER BY name COLLATE NOCASE"):
+    all_devs = db.q("SELECT id, name, type, os, ip, status, parent_id, meta FROM devices ORDER BY name COLLATE NOCASE")
+    devs = {d["id"]: d for d in all_devs}
+    for d in all_devs:
         meta = d.get("meta") or {}
         rep, fw = meta.get("report"), updates.pending(d)
         if not rep and not (meta.get("updates") or []) and not meta.get("eol"):
             if types.base(d["type"]) in EXPECT:
                 unknown.append({"id": d["id"], "name": d["name"], "type": d["type"], "ip": d["ip"]})
             continue
-        probs = [{"key": k, "level": lvl, "text": t} for k, lvl, t in problems(rep, now, thresholds(meta, st)) + sources.eol_problems(meta)]
+        ack = meta.get("report_ack") or {}
+        probs = [{"key": k, "level": lvl, "text": t, "ack": k in ack} for k, lvl, t in problems(rep, now, thresholds(meta, st)) + sources.eol_problems(meta)]
         probs += [{"key": "fw:" + u["key"], "level": "warn",
                    "text": f"{u.get('title') or 'Update'}: " + (f"{u.get('installed') or '?'} → {u['latest']}" if u.get("latest") else f"{u.get('count') or ''} Pakete".strip())}
                   for u in fw]
         rows.append({"id": d["id"], "name": d["name"], "type": d["type"], "os": (rep or {}).get("os") or d.get("os"),
                      "source": "melder" if rep else "anbindung", "report": rep, "firmware": len(fw), "problems": probs,
-                     "level": "bad" if any(p["level"] == "bad" for p in probs) else "warn" if probs else "ok"})
+                     "maint": alarm.in_maintenance(d, now, devs) or None,
+                     "level": (lambda live: "bad" if any(p["level"] == "bad" for p in live) else "warn" if live else "ok")([p for p in probs if not p.get("ack")])})
     rows.sort(key=lambda r: ({"bad": 0, "warn": 1, "ok": 2}[r["level"]], r["name"].lower()))
     orphans = [{"id": r["id"], "host": r["host"], "ips": json.loads(r["ips"] or "[]"), "received": r["received"]}
                for r in db.q("SELECT id, host, ips, received FROM reports WHERE device_id IS NULL ORDER BY host")]

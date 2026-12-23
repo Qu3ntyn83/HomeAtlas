@@ -219,6 +219,9 @@ Daten aus der OPNsense (beim Abgleich der Anbindung), abgeglichen mit der Dokume
 - **Hardware-Inventar** im Gerätepanel: Hersteller, Modell, Seriennummer, Mainboard, BIOS, Prozessor, Arbeitsspeicher, Platten und Netzwerkkarten mit Seriennummer und MAC
 - **Verlauf** im Gerätepanel: Last, Arbeitsspeicher, Plattenbelegung und Temperaturen als Graph über 24 Stunden, 7 Tage, 30 Tage oder ein Jahr; ältere Werte werden zu Stunden- und Tageswerten verdichtet (Mittel und Höchstwert)
 - **Schwellwerte einstellbar:** Platte, Arbeitsspeicher, Last, Temperaturen und SSD-Verschleiß allgemein (Patchstand → Schwellwerte) und abweichend je Gerät; 0 schaltet eine Prüfung ab
+- **Wartung:** Gerät für 1, 4 oder 24 Stunden in Wartung setzen; in der Zeit geht für das Gerät und alles, was darauf läuft, keine Nachricht raus. Besteht ein Problem danach noch, kommt die Nachricht dann
+- **Quittieren:** Ein Problem im Patchstand zur Kenntnis nehmen; es zählt nicht mehr als Handlungsbedarf und erzeugt keine Aufgabe, bis es verschwindet
+- **Bestätigung vor dem Alarm:** Bei Meldern im Minutentakt muss ein Problem in zwei Meldungen hintereinander stehen; eine Platte, die um die Schwelle pendelt, meldet nur einmal. SMART-Fehler, Pool-Fehler und stumme Melder warten nicht
 - Melder-Skripte für Linux (sh) und Windows (PowerShell 5.1), Abruf direkt von HomeAtlas, Einrichtung mit einem Befehl
 - API-Schlüssel mit dem Recht „Melden“: darf nur Berichte abliefern
 - ausbleibende Meldung ist selbst ein Problem; Benachrichtigung je neuem Problem

@@ -101,7 +101,8 @@ async function renderPatch(keep) {
     `<td><a href="#" data-act="show" data-id="${r.id}">${esc(r.name)}</a><div class="muted" style="font-size:11.5px">${esc(r.os || TYPES[r.type] || '')}</div></td>` +
     `<td>${upd(r)}${r.report && r.report.updates ? ` <button class="btn sm" data-act="patchPk" data-id="${r.id}">Liste</button>` : ''}</td>` +
     `<td>${r.report ? (r.report.reboot ? '<span class="lv warn">steht aus</span>' : '<span class="muted">nein</span>') : '<span class="muted">–</span>'}</td><td>${disk(r)}</td>` +
-    `<td>${r.problems.filter(x => !/^(security|updates|reboot|disk:)/.test(x.key)).map(x => `<div class="svcnote${x.level === 'bad' ? ' bad' : ''}">${esc(x.text)}</div>`).join('')}</td>` +
+    `<td>${r.maint ? `<div class="svcnote">in Wartung bis ${stamp(r.maint)}</div>` : ''}${r.problems.filter(x => x.ack || !/^(security|updates|reboot|disk:)/.test(x.key)).map(x => `<div class="svcnote${x.level === 'bad' && !x.ack ? ' bad' : ''}${x.ack ? ' acked' : ''}">${esc(x.text)}${x.ack ? ' <span class="muted">· quittiert</span>' : ''}</div>`).join('')}` +
+      (ro() || !r.problems.length ? '' : `<div class="ackrow">${r.problems.filter(x => !/^(fw:|eol)/.test(x.key)).map(x => `<button class="btn sm" data-act="patchAck" data-id="${r.id}" data-key="${esc(x.key)}" data-on="${x.ack ? 0 : 1}" title="${esc(x.text)}">${x.ack ? 'Quittung zurücknehmen' : 'Quittieren'}: ${esc(x.key.split(':')[0] === 'disk' ? x.key.slice(5) : x.text.length > 26 ? x.text.slice(0, 24) + '…' : x.text)}</button>`).join('')}</div>`) + `</td>` +
     `<td class="muted" style="white-space:nowrap">${r.report ? 'vor ' + since(r.report.received) : 'Anbindung'}</td></tr>`;
   const base = location.origin;
   let h = `<div class="page"><div class="bar"><h2>Patchstand</h2><button class="btn" data-act="patchRefresh">Aktualisieren</button>${ro() ? '' : '<button class="btn" data-act="thEdit">Schwellwerte</button>'}</div>` +
