@@ -72,6 +72,18 @@ class UpdateTests(unittest.TestCase):
         self.assertLess(connectors._vkey("26.1.b_3"), connectors._vkey("26.1.r1"))
         self.assertTrue(connectors.opnsense_firmware_parse({"status": "none", "product": {"product_version": "26.1.r1", "product_latest": "26.1.1"}})["available"])
 
+    def test_version_order_patchstand(self):
+        # OPNsense-Hotfixes heißen 26.7.11p3: Der Patch-Stand liegt nach der Basisversion, nicht davor
+        self.assertLess(connectors._vkey("26.7.11"), connectors._vkey("26.7.11p3"))
+        self.assertLess(connectors._vkey("26.7.11p3"), connectors._vkey("26.7.11p4"))
+        self.assertLess(connectors._vkey("26.7.11p9"), connectors._vkey("26.7.11p10"))
+        self.assertLess(connectors._vkey("26.7.11p3"), connectors._vkey("26.7.12"))
+        self.assertLess(connectors._vkey("26.7.r2"), connectors._vkey("26.7"))            # Vorabversion bleibt vor der Basis
+        self.assertFalse(connectors.opnsense_firmware_parse({"status": "none", "product": {"product_version": "26.7.11p3",
+                                                                                           "product_latest": "26.7.11"}})["available"])
+        self.assertTrue(connectors.opnsense_firmware_parse({"status": "none", "product": {"product_version": "26.7.11p3",
+                                                                                          "product_latest": "26.7.11p4"}})["available"])
+
     def test_synology_parse(self):
         it = connectors.synology_update_parse({"update": {"available": True, "version": "7.2.2-72806"}}, "DSM 7.2.1-69057")
         self.assertEqual((it["installed"], it["latest"], it["available"]), ("7.2.1-69057", "7.2.2-72806", True))
