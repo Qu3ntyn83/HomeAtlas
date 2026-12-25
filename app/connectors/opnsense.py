@@ -139,8 +139,18 @@ def opnsense_firmware_parse(r):
 
 
 def _vkey(v):
-    """Versionsvergleich ohne Zusatzpaket: 24.7.10_1 < 24.7.11 < 25.1. Vorabversionen (26.1.r1) liegen vor 26.1.1."""
-    return [(1, int(x), "") if x.isdigit() else (0, 0, x) for x in re.split(r"[._\-]", str(v or "")) if x]   # Text (26.1.r1, 26.1.b) sortiert vor Zahlen
+    """Versionsvergleich ohne Zusatzpaket: 24.7.10_1 < 24.7.11 < 26.7.11p3 < 26.7.12 < 25.1 … Vorabversionen (26.1.r1) liegen vor 26.1.1.
+    Teile werden in Zahl und Text zerlegt (11p3 → 11, p, 3). „p“ ist der Patch-Stand der OPNsense und zählt wie ein Trenner,
+    damit 26.7.11p3 nach 26.7.11 liegt; anderer Text (r, b, rc) sortiert vor Zahlen. Die Endmarke liegt zwischen Text und
+    Zahl: 26.7.r2 < 26.7 < 26.7.1."""
+    key = []
+    for seg in re.split(r"[._\-]", str(v or "")):
+        for tok in re.findall(r"\d+|[A-Za-z]+", seg):
+            if tok.isdigit():
+                key.append((1, int(tok), ""))
+            elif tok.lower() != "p":
+                key.append((0, 0, tok.lower()))
+    return key + [(0.5, 0, "")]
 
 
 def opnsense_firmware(integ, cli):
