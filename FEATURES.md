@@ -229,6 +229,11 @@ Daten aus der OPNsense (beim Abgleich der Anbindung), abgeglichen mit der Dokume
 - **Prozesse und Dienste:** Der Linux-Melder prüft benannte Prozesse (`WATCH_PROCS`) und systemd-Dienste (`WATCH_UNITS`); läuft einer nicht, ist das ein Problem
 - **Logmuster:** Kernel-Log auf Speichermangel und Plattenfehler, dazu eigene Muster für das Journal oder Logdateien (`/etc/homeatlas-report.logs`); Treffer gehen sofort als Nachricht raus und stehen einen Tag im Zustand
 - **Syslog-Empfang** (ab Werk aus) für Geräte ohne Melder: UDP, hebt nur ab einer einstellbaren Stufe auf (Standard: Warnung), ordnet Zeilen über die Absender-Adresse dem Gerät zu, begrenzte Aufbewahrung; kritische Meldungen und eigene Muster gehen als Nachricht raus. Kein Log-Archiv
+- **Geräteliste** (Menü „Geräte“): alle Geräte mit Zustand in einer Zeile – ausgefallene Checks, Probleme aus Melder und Switchports, Updates, Neustart, Wartung. Gruppieren nach Typ, Bereich, Raum oder Tag; filtern nach Problemen, Updates, Wartung; Suche über Name, IP, Tag und Problemtext
+- **Tags:** freie Wörter je Gerät, farbig, in der Liste und im Gerätepanel setzbar; Filter und Gruppierung nach Tag, die Suche in der Topologie findet sie
+- **Eigene Bereiche:** der Bereich ergibt sich aus dem Typ, lässt sich je Gerät aber durch einen eigenen ersetzen („Medien“, „Büro“)
+- **Sammelaktionen:** mehrere Geräte wählen und Tags, Typ, Bereich, Raum oder Wartung in einem Schritt setzen, oder löschen
+- Aus der Geräteliste führt der Update-Hinweis direkt in den Patchstand dieses einen Geräts
 - Melder-Skripte für Linux (sh) und Windows (PowerShell 5.1), Abruf direkt von HomeAtlas, Einrichtung mit einem Befehl
 - API-Schlüssel mit dem Recht „Melden“: darf nur Berichte abliefern
 - ausbleibende Meldung ist selbst ein Problem; Benachrichtigung je neuem Problem

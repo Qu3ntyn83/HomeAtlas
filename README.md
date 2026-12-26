@@ -305,6 +305,17 @@ Backup-Fehler|/var/log/backup.log|ERROR|FATAL
 
 Ein Prozess, der nicht läuft, ist ein Problem wie eine volle Platte. Logtreffer sind Ereignisse: Gemeldet wird, was seit der letzten Meldung neu dazukam, sofort und je Muster höchstens einmal je Stunde; im Patchstand steht der Treffer einen Tag. Die Logs selbst bleiben auf dem Rechner, HomeAtlas bekommt nur die Zahl der Treffer und die letzte Zeile.
 
+### Geräteliste, Tags und Sammelaktionen
+
+Unter **Geräte** stehen alle Geräte in einer Liste, jedes mit seinem Zustand: ausgefallene Checks, Probleme aus Melder und Switchports, offene Updates, ausstehender Neustart, Wartung. Was sonst auf Überwachung, Patchstand und Gerätepanel verteilt ist, steht hier in einer Zeile.
+
+- **Gruppieren** nach Typ, Bereich, Raum oder Tag; Gruppen lassen sich einklappen, Auffälliges steht oben.
+- **Filtern** auf Geräte mit Problemen, mit Updates oder in Wartung; die Suche findet Name, IP, Tag und den Text eines Problems.
+- **Tags** sind freie Wörter. Du setzt sie in der Liste über „+“ oder im Gerätepanel. Ein Klick auf einen Tag zeigt alle Geräte, die ihn tragen.
+- **Bereich:** Er ergibt sich aus dem Gerätetyp (Netzwerk, Server, Speicher …). Über die Sammelaktion „Bereich“ bekommt ein Gerät einen eigenen, frei benannten. Eigene Typen legst du weiter unter System → Gerätetypen an.
+- **Sammelaktionen:** Geräte ankreuzen (oder eine ganze Gruppe), dann Tags, Typ, Bereich, Raum oder Wartung für alle setzen. Löschen verlangt die Zahl der Geräte als Bestätigung.
+- Der Hinweis auf Updates führt in den **Patchstand dieses Geräts**; dort zeigt „Alle Geräte zeigen“ wieder die ganze Liste.
+
 ### Syslog von Netzwerkgeräten
 
 Für Geräte, auf denen kein Melder laufen kann (Switches, Access Points, Firewall, NAS, USV), nimmt HomeAtlas Syslog per UDP an. Einschalten unter **System → Syslog-Empfang**, dann am Gerät als Syslog-Ziel die Adresse von HomeAtlas und den Port (Standard 514) eintragen.

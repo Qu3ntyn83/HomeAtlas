@@ -91,7 +91,9 @@ async function renderPatch(keep) {
   if (!keep || !PATCH) main.innerHTML = '<div class="page"><h2>Patchstand</h2><p class="muted">Lade …</p></div>';
   try { PATCH = await api('GET', '/api/patchstate'); } catch (e) { if (ui.view === 'patch') main.innerHTML = `<div class="page"><h2>Patchstand</h2><p class="muted">${esc(e.message)}</p></div>`; return; }
   if (ui.view !== 'patch' || gen !== patchGen) return;
-  const p = PATCH, since = t => { const s = p.now - t; return s < 5400 ? Math.max(1, Math.round(s / 60)) + ' min' : s < 172800 ? Math.round(s / 3600) + ' h' : Math.round(s / 86400) + ' Tagen'; };
+  if (ui.patchDev && !PATCH.rows.some(r => r.id === ui.patchDev)) ui.patchDev = null;
+  const only = ui.patchDev ? PATCH.rows.find(r => r.id === ui.patchDev) : null;
+  const p = only ? {...PATCH, rows: [only], unknown: []} : PATCH, since = t => { const s = p.now - t; return s < 5400 ? Math.max(1, Math.round(s / 60)) + ' min' : s < 172800 ? Math.round(s / 3600) + ' h' : Math.round(s / 86400) + ' Tagen'; };
   const upd = r => { const x = r.report; if (!x) return r.firmware ? `<b class="lv warn">${r.firmware} ${r.firmware === 1 ? 'Update' : 'Updates'}</b>` : '<span class="lv ok">aktuell</span>';
     if (x.updates == null) return '<span class="muted">unbekannt</span>';
     return x.updates ? `<b class="lv ${x.security ? 'bad' : 'warn'}">${x.updates}</b>${x.security ? ` <span class="lv bad">davon ${x.security} Sicherheit</span>` : ''}` : '<span class="lv ok">aktuell</span>'; };
@@ -114,7 +116,7 @@ async function renderPatch(keep) {
       (ro() || !r.problems.length ? '' : `<div class="ackrow">${r.problems.filter(x => !/^(fw:|eol)/.test(x.key)).map(x => `<button class="btn sm" data-act="patchAck" data-id="${r.id}" data-key="${esc(x.key)}" data-on="${x.ack ? 0 : 1}" title="${esc(x.text)}">${x.ack ? 'Quittung zurücknehmen' : 'Quittieren'}: ${esc(x.key.split(':')[0] === 'disk' ? x.key.slice(5) : x.text.length > 26 ? x.text.slice(0, 24) + '…' : x.text)}</button>`).join('')}</div>`) + `</td>` +
     `<td class="muted" style="white-space:nowrap">${r.report ? 'vor ' + since(r.report.received) : 'Anbindung'}</td></tr>`;
   const base = location.origin;
-  let h = `<div class="page"><div class="bar"><h2>Patchstand</h2><button class="btn" data-act="patchRefresh">Aktualisieren</button>${ro() ? '' : '<button class="btn" data-act="thEdit">Schwellwerte</button>'}</div>` +
+  let h = `<div class="page"><div class="bar"><h2>Patchstand</h2>${only ? `<span class="pill">nur ${esc(only.name)}</span><button class="btn" data-act="patchAll">Alle Geräte zeigen</button><button class="btn" data-act="show" data-id="${only.id}">Gerät öffnen</button>` : ''}<button class="btn" data-act="patchRefresh">Aktualisieren</button>${ro() ? '' : '<button class="btn" data-act="thEdit">Schwellwerte</button>'}</div>` +
     `<div class="ins-grid">${[['Handlungsbedarf', p.counts.bad, 'bad'], ['Hinweise', p.counts.warn, 'warn'], ['In Ordnung', p.counts.ok, 'ok'], ['Ohne Stand', p.unknown.length, '']].map(([l, v, c]) => `<div class="ins-card"><span class="muted">${l}</span><strong class="lv ${v ? c : ''}">${v}</strong></div>`).join('')}</div>`;
   if (p.rows.length) h += `<div class="box" style="overflow-x:auto"><table class="t svct"><thead><tr><th></th><th>Gerät</th><th>Updates</th><th>Neustart</th><th>Platte</th><th>Sonstiges</th><th>Stand</th></tr></thead><tbody>${p.rows.map(row).join('')}</tbody></table></div>`;
   if (p.orphans.length) h += `<h3 class="faint" style="margin-top:24px">Melder ohne Gerät (${p.orphans.length})</h3><div class="box">${p.orphans.map(o => `<div class="rowl" style="flex-wrap:wrap"><b>${esc(o.host)}</b><span class="mono muted">${esc((o.ips || []).join(', '))}</span><span class="muted">vor ${since(o.received)}</span>` +

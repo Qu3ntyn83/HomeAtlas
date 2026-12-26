@@ -136,6 +136,8 @@ function showDevice(id, keep) {
   const integ = S.integrations.filter(i => i.device_id === id);
   let h = `<div class="phead"><img src="${icon(d)}" alt=""><div><h2>${esc(d.name)}</h2><span class="muted">${esc(TYPES[d.type] || d.type)}` +
     `${par ? ' · in <a href="#" data-act="show" data-id="' + par.id + '">' + esc(par.name) + '</a>' : ''}</span></div>${closeBtn}</div>` +
+    `<div class="ptags">${((d.meta || {}).tags || []).map(t => `<button type="button" class="tag" style="--h:${[...t.toLowerCase()].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 0)}" data-act="devTag" data-tag="${esc(t)}" title="Geräte mit diesem Tag zeigen">${esc(t)}</button>`).join('')}` +
+      `${ro() || d.type === 'group' ? '' : `<button type="button" class="tagadd" data-act="devTags" data-id="${id}" title="Tags bearbeiten" aria-label="Tags bearbeiten">${((d.meta || {}).tags || []).length ? '✎' : '+ Tag'}</button>`}${(d.meta || {}).area_own ? `<span class="pill" title="eigener Bereich">${esc(d.meta.area_own)}</span>` : ''}</div>` +
     `<div class="rowl" style="border:0"><span class="dot ${d.status}"></span>${d.status === 'online' ? 'online' : d.status === 'offline' ? 'offline' : 'Status unbekannt'}` +
     `<span class="muted">· zuletzt gesehen: ${ago(d.last_seen)}</span></div>` +
     `<div class="acts">${d.url ? `<a class="btn pri" href="${esc(d.url)}" target="_blank" rel="noopener">Öffnen ↗</a>` : ''}` +
