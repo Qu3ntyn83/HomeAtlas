@@ -354,3 +354,43 @@ def test_geraeteliste_gruppieren_taggen_sammeln_und_zum_patchstand(ui, lab):
     page.click('button[data-act="patchAll"]')
     page.wait_for_function("document.querySelectorAll('#main table.t tbody tr').length > 1")
     ui.app.api.post("/api/devlist/bulk", json={"ids": [lab["Host"], lab["PC"], lab["NAS"]], "tags": [], "area_own": ""})
+
+
+def test_auffrischen_haelt_die_stelle_und_der_stift_oeffnet_das_formular(browser, app, lab, ui):
+    ui = type(ui)(browser, app, 1100, 420)                         # niedriges Fenster: die Listen sind länger als der Bildschirm
+    ui.app.api.post("/api/report", json={"host": "pc", "device_id": lab["PC"], "interval_h": 24, "updates": {"total": 1}})
+    for view in ("devices", "patch", "tasks", "services"):
+        page = ui.go(view)
+        page.wait_for_function("!document.querySelector('#main').textContent.includes('Lade')")
+        page.evaluate("document.querySelector('#main').insertAdjacentHTML('beforeend', '<div style=\"height:1500px\"></div>'); document.querySelector('#main').scrollTop = 300")
+        seen = page.evaluate("""async () => { const m = document.querySelector('#main'); let wiped = false;
+            const o = new MutationObserver(() => { if (/Lade/.test(m.textContent) && m.textContent.length < 200) wiped = true; }); o.observe(m, {childList: true, subtree: true});
+            await HA.load(true); await new Promise(r => setTimeout(r, 600)); o.disconnect(); return {wiped, top: m.scrollTop}; }""")
+        assert not seen["wiped"], f"{view}: Seite wurde beim Auffrischen geleert"
+        if view == "devices":                                # die Geräteliste baut sich neu auf und muss die Stelle selbst halten
+            assert seen["top"] > 0, f"{view}: springt nach oben"
+    page = ui.go("devices")
+    page.wait_for_selector(".dvr")
+    page.click('.dvr[data-id="%d"] button.dve' % lab["NAS"])
+    page.wait_for_selector("#panel form [name=name]")
+    assert page.input_value("#panel form [name=name]") == "NAS"
+    assert ui.errors == []
+
+
+def test_ueberwachung_diese_woche_ist_eingeklappt_und_laesst_sich_oeffnen(ui, lab):
+    if not ui.app.api.get("/api/monitor").json().get("checks"):
+        r = ui.app.api.post("/api/monitor/checks", json={"device_id": lab["NAS"], "name": "Ping", "kind": "ping", "target": "192.168.1.30", "enabled": True})
+        assert r.status_code < 300, r.text
+    page = ui.go("monitor")
+    btn = page.locator('button[data-act="monWeek"]')
+    btn.wait_for()
+    assert btn.get_attribute("aria-expanded") == "false"
+    assert page.locator(".mday").count() == 0 and page.locator("#main .hint:has-text('letzten sieben Tagen')").count() == 0
+    btn.click()
+    page.wait_for_selector('button[data-act="monWeek"][aria-expanded="true"]')
+    assert page.evaluate("localStorage.getItem('homeatlas.monweek')") == "1"
+    page.evaluate("HA.load(true)")
+    page.wait_for_timeout(400)
+    assert page.locator('button[data-act="monWeek"]').get_attribute("aria-expanded") == "true"      # bleibt beim Auffrischen offen
+    page.click('button[data-act="monWeek"]')
+    page.wait_for_selector('button[data-act="monWeek"][aria-expanded="false"]')

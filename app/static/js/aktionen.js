@@ -1,5 +1,5 @@
 // HomeAtlas – Aktionen: alles, was ein Klick auf data-act auslöst.
-import {ACT, ui} from './zustand.js';
+import {ACT, hook, ui} from './zustand.js';
 import {$, PAL, PASSIVE, S, STATUS, TYPEDEF, addrsOf, api, bt, cam, dev, dropRoomPos, esc, floorsSorted, kidsOf, load, main, multi, navDrawer, panel, render, run, shelfOf, toast, topOf, typeOpts, vlan, vtag, wlan} from './kern.js';
 import {applyCam, bulkBar, fitView, renderTopo, toggleMulti} from './topologie.js';
 import {thForm, closePanel, devOpts, deviceForm, linkForm, openForm, ppMap, ppN, ppSave, ppUsed, showDevice, showFloors, showLink, showRoom, vlanOpts} from './panel.js';
@@ -49,6 +49,7 @@ Object.assign(ACT, {
   devBulk: d => bulkForm(d.what),
   devPatch: d => { ui.patchDev = +d.id; $('#tabs [data-view="patch"]').click(); },
   patchAll: () => { ui.patchDev = null; renderPatch(true); },
+  monWeek: () => { ui.monWeek = !ui.monWeek; try { localStorage.setItem('homeatlas.monweek', ui.monWeek ? '1' : '0'); } catch (e) { /* gilt dann bis zum Neuladen */ } hook.renderMonitor(); },
   thEdit: d => thForm(d.id ? dev(+d.id) : null),
   mxRange: d => { ui.mxRange = d.r; if (ui.sel) showDevice(ui.sel, true); },
   svcFromDev: d => run(async () => { const s = await api('GET', '/api/services/suggest/' + d.id); svcForm({name: s.name, url: s.url, icon: s.icon, device_id: +d.id}); }),
