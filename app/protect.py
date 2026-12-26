@@ -171,7 +171,7 @@ def sync_backrest(integ, post=None):
                 if e.code in (401, 403):
                     raise RuntimeError("Backrest: Anmeldung abgelehnt – Benutzer und Passwort prüfen") from None
                 raise
-    jobs = backrest_parse(post("/v1.Backrest/GetOperations", {}).get("operations"))
+    jobs = backrest_parse(post("/v1.Backrest/GetOperations", {"selector": {}}).get("operations"))   # leerer Body: Backrest meldet "empty selector"
     for j in jobs:
         names = [x.lower() for x in (j["key"], j["instance"]) if x]
         d = next((x for n in names for x in [db.one("SELECT id FROM devices WHERE lower(name)=? OR lower(hostname)=? ORDER BY id LIMIT 1", (n, n))] if x), None)
