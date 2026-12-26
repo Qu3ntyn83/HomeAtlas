@@ -35,7 +35,7 @@ CREATE TABLE IF NOT EXISTS devices(
   status TEXT DEFAULT 'unknown', last_seen REAL,
   rack_id INTEGER, rack_u INTEGER, rack_height INTEGER DEFAULT 1, room TEXT, memo TEXT, memo_show INTEGER DEFAULT 0,
   source TEXT DEFAULT 'manual', ext_id TEXT, integration_id INTEGER,
-  ports TEXT DEFAULT '[]', meta TEXT DEFAULT '{}');
+  ports TEXT DEFAULT '[]', meta TEXT DEFAULT '{}', guest INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS links(
   id INTEGER PRIMARY KEY, a_id INTEGER NOT NULL, b_id INTEGER NOT NULL, a_port TEXT, b_port TEXT,
   speed TEXT DEFAULT '1G', vlan_id INTEGER, trunk INTEGER DEFAULT 0, kind TEXT DEFAULT 'cable',
@@ -100,7 +100,7 @@ COLUMNS = {
     "racks": ["name", "units", "location", "note"],
     "devices": ["name", "type", "model", "os", "ip", "mac", "vendor", "hostname", "url", "icon", "note", "room", "memo", "memo_show",
                 "vlan_id", "parent_id", "x", "y", "status", "last_seen", "rack_id", "rack_u", "rack_height",
-                "source", "ext_id", "integration_id", "ports", "meta"],
+                "source", "ext_id", "integration_id", "ports", "meta", "guest"],
     "links": ["a_id", "b_id", "a_port", "b_port", "speed", "vlan_id", "trunk", "kind", "note", "source", "wlan_id"],
     "wlans": ["ssid", "vlan_id", "band", "security", "note", "aps"],
     "navlinks": ["grp", "label", "url", "icon", "sort"],
@@ -137,6 +137,8 @@ def init():
             c.execute("ALTER TABLE links ADD COLUMN wlan_id INTEGER")
         if 'room' not in [r[1] for r in c.execute("PRAGMA table_info(devices)")]:
             c.execute("ALTER TABLE devices ADD COLUMN room TEXT")
+        if 'guest' not in [r[1] for r in c.execute("PRAGMA table_info(devices)")]:
+            c.execute("ALTER TABLE devices ADD COLUMN guest INTEGER DEFAULT 0")          # Gast: gehört nicht zum Haushalt, überall ausgeblendet
         if 'memo' not in [r[1] for r in c.execute("PRAGMA table_info(devices)")]:
             c.execute("ALTER TABLE devices ADD COLUMN memo TEXT")
             c.execute("ALTER TABLE devices ADD COLUMN memo_show INTEGER DEFAULT 0")

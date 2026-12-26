@@ -44,9 +44,12 @@ function monBody() {
     h += `<div class="box marea"><div class="mhead"><span class="dot ${st[0]}"></span><b>${esc(name)}</b><span class="muted">${st[1]}</span><span class="mono muted" style="margin-left:auto">${act.length - bad}/${act.length}</span></div>` +
       list.map(monRow).join('') + (shown.length > list.length ? `<button class="btn sm" style="margin-top:8px" data-act="monArea" data-k="${key}">alle ${shown.length} anzeigen</button>` : '') + '</div>';
   }
-  h += '</div><h3 class="faint" style="margin-top:26px">Diese Woche</h3>';
-  if (!ui.MON.events.length) h += '<div class="hint">Keine Ausfälle in den letzten sieben Tagen.</div>';
-  else {
+  // „Diese Woche“ ist ab Werk eingeklappt: die Liste kann lang werden und schiebt sonst alles darunter weg
+  const ev = ui.MON.events, downs = ev.filter(e => e.kind !== 'up').length;
+  h += `</div><button type="button" class="monweek" data-act="monWeek" aria-expanded="${!!ui.monWeek}"><span class="car">${ui.monWeek ? '▾' : '▸'}</span><b>Diese Woche</b>` +
+    `<span class="muted">${ev.length ? `${downs} ${downs === 1 ? 'Ausfall' : 'Ausfälle'}, ${ev.length - downs} wieder erreichbar` : 'keine Ausfälle in den letzten sieben Tagen'}</span></button>`;
+  if (ui.monWeek && !ev.length) h += '<div class="hint">Keine Ausfälle in den letzten sieben Tagen.</div>';
+  else if (ui.monWeek) {
     const day = t => new Date(t * 1000).toLocaleDateString('de-DE', {weekday: 'long', day: 'numeric', month: 'long'});
     let last = '';
     h += '<div class="box">' + ui.MON.events.map(e => { const d = day(e.ts), head = d !== last ? `<div class="mday">${d}</div>` : ''; last = d;
@@ -104,4 +107,5 @@ async function syslogPanel(id) {
   if (d) ui.sel = keep;
   $('#syslogf').addEventListener('submit', e => { e.preventDefault(); sysQ.q = e.target.elements.q.value; sysQ.sev = +e.target.elements.sev.value; syslogPanel(); });
 }
+try { ui.monWeek = localStorage.getItem('homeatlas.monweek') === '1'; } catch (e) { ui.monWeek = false; }
 export {syslogPanel};

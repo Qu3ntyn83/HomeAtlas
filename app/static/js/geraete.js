@@ -4,7 +4,7 @@ import {$, AREA_LABEL, PASSIVE, S, STATUS, TYPEDEF, TYPES, addrsOf, allRooms, ap
 import {closeBtn, openPanel} from './panel.js';
 
 let DL = null, dlGen = 0;
-ui.devGroup = 'type'; ui.devQ = ''; ui.devFilter = 'all'; ui.devTag = ''; ui.devSel = new Set(); ui.devClosed = new Set();
+ui.devGuests = false; ui.devGroup = 'type'; ui.devQ = ''; ui.devFilter = 'all'; ui.devTag = ''; ui.devSel = new Set(); ui.devClosed = new Set();
 const GROUPS = [['type', 'Typ'], ['area', 'Bereich'], ['room', 'Raum'], ['tag', 'Tag'], ['none', 'ohne']];
 const FILTERS = [['all', 'alle'], ['problem', 'mit Problemen'], ['updates', 'mit Updates'], ['maint', 'in Wartung']];
 
@@ -50,11 +50,29 @@ async function renderDevices(keep) {
   const gen = ++dlGen;
   if (!keep || !DL) main.innerHTML = '<div class="page"><h2>Geräte</h2><p class="muted">Lade …</p></div>';
   try { DL = await api('GET', '/api/devlist'); } catch (e) { if (ui.view === 'devices') main.innerHTML = `<div class="page"><h2>Geräte</h2><p class="muted">${esc(e.message)}</p></div>`; return; }
+  if (ui.devGuests) { try { GUESTS = (await api('GET', '/api/guests')).guests; } catch (e) { GUESTS = []; } }
   if (ui.view !== 'devices' || gen !== dlGen) return;
   draw();
 }
 
+// ------------------------------------------------------------ Gäste: Geräte, die nicht zum Haushalt gehören
+let GUESTS = [];
+function drawGuests() {
+  const edit = !ro(), ago = t => { if (!t) return 'nie gesehen'; const s = Date.now() / 1000 - t; return s < 5400 ? 'vor ' + Math.max(1, Math.round(s / 60)) + ' min' : s < 172800 ? 'vor ' + Math.round(s / 3600) + ' h' : 'vor ' + Math.round(s / 86400) + ' Tagen'; };
+  const top = main.scrollTop;
+  main.innerHTML = `<div class="page devpage"><div class="bar"><h2>Gäste</h2><button class="btn" data-act="devGuests">Zurück zu den Geräten</button></div>` +
+    `<p class="muted" style="max-width:70ch;margin-top:0">Geräte, die nicht zum Haushalt gehören: Besuch, Nachbarn im Gäste-WLAN, das Handy des Handwerkers. HomeAtlas kennt sie weiter und erkennt sie über die MAC-Adresse wieder, zeigt sie aber nirgends an, überwacht sie nicht und meldet nichts zu ihnen. Handys mit wechselnder MAC-Adresse tauchen bei jedem neuen WLAN als neuer Fund auf; das lässt sich nur am Handy abstellen.</p>` +
+    (GUESTS.length ? `<section class="dvgroup"><div class="dvlist">${GUESTS.map(g => `<div class="dvr guest" data-id="${g.id}"><span class="dot ${g.status === 'online' ? 'online' : ''}"></span>` +
+      `<span class="dvn"><span><b>${esc(g.name)}</b><small>${esc([TYPES[g.type] || g.type, g.vendor].filter(Boolean).join(' · '))}</small></span></span>` +
+      `<span class="dvi mono">${esc(g.ip || '')}</span><span class="dvi mono">${esc(g.mac || '')}</span><span class="dvt">${esc(g.ssid ? 'WLAN ' + g.ssid : g.hostname || '')}</span>` +
+      `<span class="dvt">zuletzt ${ago(g.last_seen)}${g.since ? ' · Gast seit ' + new Date(g.since * 1000).toLocaleDateString('de-DE') : ''}</span>` +
+      (edit ? `<span class="dvs" style="justify-content:flex-end"><button class="btn sm" data-act="guestBack" data-id="${g.id}">Zurückholen</button><button class="btn sm bad" data-act="guestDel" data-id="${g.id}" data-name="${esc(g.name)}">Löschen</button></span>` : '') + '</div>').join('')}</div></section>`
+      : '<div class="empty">Keine Gäste. In der Geräteliste Geräte ankreuzen und „Als Gast“ wählen, oder unter Funde „Gast“.</div>') + '</div>';
+  main.scrollTop = top;
+}
+
 function draw() {
+  if (ui.devGuests) return drawGuests();
   const by = Object.fromEntries(DL.rows.map(r => [r.id, r])), all = S.devices.filter(listed);
   for (const id of [...ui.devSel]) if (!dev(id)) ui.devSel.delete(id);
   const pass = d => { const r = by[d.id] || {};
@@ -79,18 +97,18 @@ function draw() {
       `<span class="dvi mono">${esc(d.ip || '')}</span><span class="dvo">${ui.devGroup === 'room' ? '' : esc(d.room || '')}</span>` +
       `<span class="dvg">${tagsOf(d).map(t => tagChip(t, 'devTag')).join('')}${edit ? `<button type="button" class="tagadd" data-act="devTags" data-id="${d.id}" title="Tags bearbeiten" aria-label="Tags von ${esc(d.name)} bearbeiten">+</button>` : ''}</span>` +
       `<span class="dvs">${stateHtml(d, r)}${patchHtml(d, r)}</span>` +
-      (edit ? `<button type="button" class="btn sm dve" data-act="edit" data-id="${d.id}" title="Bearbeiten" aria-label="${esc(d.name)} bearbeiten">✎</button>` : '') + '</div>'; };
+      (edit ? `<button type="button" class="btn sm dve" data-act="editDevice" data-id="${d.id}" title="Bearbeiten" aria-label="${esc(d.name)} bearbeiten">✎</button>` : '') + '</div>'; };
   let h = `<div class="page devpage${edit ? '' : ' ro'}"><div class="bar"><h2>Geräte</h2>${edit ? '<button class="btn pri" data-act="addDevice">+ Gerät</button>' : ''}` +
     searchBox('devq', ui.devQ, 'Suchen: Name, IP, Tag, Problem …') + '</div>' +
     `<div class="dvbar"><span class="muted">Gruppieren nach</span><span class="seg">${GROUPS.map(([k, l]) => `<button class="btn sm${ui.devGroup === k ? ' on' : ''}" data-act="devGroup" data-g="${k}" aria-pressed="${ui.devGroup === k}">${l}</button>`).join('')}</span>` +
     `<span class="muted" style="margin-left:10px">Zeigen</span><span class="seg">${FILTERS.map(([k, l]) => `<button class="btn sm${ui.devFilter === k ? ' on' : ''}" data-act="devFilter" data-f="${k}" aria-pressed="${ui.devFilter === k}">${l}</button>`).join('')}</span></div>` +
     (DL.tags.length ? `<div class="dvtags"><span class="muted">Tags</span>${DL.tags.map(t => `<button type="button" class="tag${ui.devTag.toLowerCase() === t.name.toLowerCase() ? ' on' : ''}" style="--h:${tagHue(t.name)}" data-act="devTag" data-tag="${esc(t.name)}" aria-pressed="${ui.devTag.toLowerCase() === t.name.toLowerCase()}">${esc(t.name)} <small>${t.count}</small></button>`).join('')}` +
       `${ui.devTag ? '<button type="button" class="btn sm" data-act="devTag" data-tag="">Filter aufheben</button>' : ''}</div>` : '') +
-    `<p class="muted dvsum">${shown.length === all.length ? all.length + ' Geräte' : shown.length + ' von ' + all.length + ' Geräten'}${bad ? ` · <b class="lv bad">${bad} dringend</b>` : ''}${warn ? ` · <span class="lv warn">${warn} mit Hinweis</span>` : ''}</p>`;
+    `<p class="muted dvsum">${shown.length === all.length ? all.length + ' Geräte' : shown.length + ' von ' + all.length + ' Geräten'}${bad ? ` · <b class="lv bad">${bad} dringend</b>` : ''}${warn ? ` · <span class="lv warn">${warn} mit Hinweis</span>` : ''}${S.guests ? ` · <a href="#" data-act="devGuests">${S.guests} ${S.guests === 1 ? 'Gast' : 'Gäste'} ausgeblendet</a>` : ''}</p>`;
   if (edit && sel.size) h += `<div class="dvbulk" role="region" aria-label="Sammelaktionen"><b>${sel.size} gewählt</b>` +
     `<button class="btn sm" data-act="devBulk" data-what="tags">Tags</button><button class="btn sm" data-act="devBulk" data-what="type">Typ</button>` +
     `<button class="btn sm" data-act="devBulk" data-what="area">Bereich</button><button class="btn sm" data-act="devBulk" data-what="room">Raum</button>` +
-    `<button class="btn sm" data-act="devBulk" data-what="maint">Wartung</button><button class="btn sm bad" data-act="devBulk" data-what="delete">Löschen</button>` +
+    `<button class="btn sm" data-act="devBulk" data-what="maint">Wartung</button><button class="btn sm" data-act="devBulk" data-what="guest">Als Gast</button><button class="btn sm bad" data-act="devBulk" data-what="delete">Löschen</button>` +
     `<button class="btn sm" data-act="devSelNone" style="margin-left:auto">Auswahl aufheben</button></div>`;
   if (!shown.length) h += `<div class="empty">${all.length ? 'Kein Gerät passt zu Suche und Filter.' : 'Noch keine Geräte. Lege eines an oder starte unter Funde einen Netzwerk-Scan.'}</div>`;
   for (const g of names) {
@@ -146,6 +164,8 @@ function bulkForm(what) {
     `<datalist id="roomlist2">${allRooms().map(r => `<option value="${esc(r)}">`).join('')}</datalist>${acts('Anwenden')}</form>`, 'form');
   else if (what === 'maint') openPanel(head('Wartung') + `<form class="f" id="bulkf"><label>Dauer<select name="h"><option value="1">1 Stunde</option><option value="4">4 Stunden</option><option value="24">24 Stunden</option><option value="0">Wartung beenden</option></select></label>` +
     `<p class="muted" style="font-size:12.5px">Während der Wartung gehen für diese Geräte und alles, was darauf läuft, keine Nachrichten raus.</p>${acts('Anwenden')}</form>`, 'form');
+  else if (what === 'guest') openPanel(head('Als Gast ausblenden') + `<form class="f" id="bulkf"><p>Diese Geräte gehören nicht zum Haushalt. HomeAtlas blendet sie überall aus (Topologie, Listen, Dashboard), schaltet ihre Checks ab und meldet nichts mehr zu ihnen.</p>` +
+    `<p class="muted" style="font-size:12.5px">Sie bleiben gespeichert, damit Scan und Anbindungen sie wiedererkennen und nicht neu als Fund melden. Unter Geräte → Gäste holst du sie zurück.</p>${acts('Ausblenden')}</form>`, 'form');
   else if (what === 'delete') openPanel(head('Geräte löschen') + `<form class="f" id="bulkf"><p class="svcnote bad">Die Geräte verschwinden samt Verbindungen, Checks, Verlauf und Meldungen aus der Doku. Das lässt sich nur über eine Sicherung zurückholen.</p>` +
     `<label>Zur Bestätigung die Zahl der Geräte eingeben (${n})<input name="confirm" inputmode="numeric" autocomplete="off"></label>${acts('Endgültig löschen')}</form>`, 'form');
   else return;
@@ -155,6 +175,7 @@ function bulkForm(what) {
       else if (what === 'type') await save({ids, type: f.type.value}, 'Typ gesetzt');
       else if (what === 'area') await save({ids, area_own: f.area.value}, 'Bereich gesetzt');
       else if (what === 'room') await save({ids, room: f.room.value}, 'Raum gesetzt');
+      else if (what === 'guest') { ui.devSel.clear(); await save({ids, guest: true}, n === 1 ? 'Als Gast ausgeblendet' : n + ' Geräte als Gäste ausgeblendet'); }
       else if (what === 'maint') await save({ids, maint_hours: +f.h.value}, +f.h.value ? 'Wartung gesetzt' : 'Wartung beendet');
       else { if (f.confirm.value.trim() !== String(n)) throw new Error(`Zur Bestätigung ${n} eingeben`); ui.devSel.clear(); await save({ids, delete: true}, n + ' Geräte gelöscht'); }
     }); });

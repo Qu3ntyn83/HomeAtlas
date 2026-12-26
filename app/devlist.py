@@ -25,6 +25,41 @@ def clean_tags(tags):
     return sorted(out, key=str.lower)[:TAGS_PER_DEV]
 
 
+def guest_ids():
+    return {r["id"] for r in db.q("SELECT id FROM devices WHERE guest=1")}
+
+
+def set_guest(ids, on):
+    """Geräte als Gast kennzeichnen oder zurückholen. Ein Gast wird nicht überwacht: seine Checks werden abgeschaltet und
+    beim Zurückholen wieder eingeschaltet (nur die, die vorher an waren)."""
+    n = 0
+    for dev in db.q(f"SELECT * FROM devices WHERE id IN ({','.join('?' * len(ids))})", list(ids)) if ids else []:
+        meta = dict(dev.get("meta") or {})
+        if on and not dev.get("guest"):
+            was = [c["id"] for c in db.q("SELECT id FROM checks WHERE device_id=? AND enabled=1", (dev["id"],))]
+            db.x("UPDATE checks SET enabled=0 WHERE device_id=?", (dev["id"],))
+            meta.update(guest_since=db.now(), guest_checks=was)
+            for k in ("maint_until", "report_told", "port_told"):
+                meta.pop(k, None)
+            db.update("devices", dev["id"], {"guest": 1, "meta": meta})
+            n += 1
+        elif not on and dev.get("guest"):
+            for cid in meta.pop("guest_checks", None) or []:
+                db.x("UPDATE checks SET enabled=1 WHERE id=? AND device_id=?", (cid, dev["id"]))
+            meta.pop("guest_since", None)
+            db.update("devices", dev["id"], {"guest": 0, "meta": meta})
+            n += 1
+    return n
+
+
+@router.get("/api/guests")
+def guests():
+    """Die ausgeblendeten Geräte, zuletzt gesehene zuerst."""
+    rows = db.q("SELECT id, name, type, ip, mac, vendor, hostname, room, status, last_seen, source, meta FROM devices WHERE guest=1 ORDER BY last_seen IS NULL, last_seen DESC")
+    return {"guests": [{**{k: r[k] for k in ("id", "name", "type", "ip", "mac", "vendor", "hostname", "room", "status", "last_seen", "source")},
+                        "since": (r.get("meta") or {}).get("guest_since"), "ssid": ((r.get("meta") or {}).get("unifi_client") or {}).get("ssid")} for r in rows]}
+
+
 def overview():
     """Je Gerät: Stufe, ausgefallene Checks, Probleme, Updates, Neustart, Wartung, laufender Auftrag."""
     now = db.now()
@@ -35,7 +70,7 @@ def overview():
         e["total"] += 1
         if c["status"] == "down":
             e["down"].append(c["name"])
-    devs = db.q("SELECT id, parent_id, type, status, meta FROM devices")
+    devs = db.q("SELECT id, parent_id, type, status, meta, guest FROM devices WHERE coalesce(guest,0)=0")
     by_id = {d["id"]: d for d in devs}
     rows, tags, areas = [], {}, {}
     for d in devs:
@@ -77,6 +112,16 @@ def bulk(d: dict = Body(...)):
         raise HTTPException(400, "Zu viele Geräte auf einmal")
     if "type" in d and not types.get(d["type"]):
         raise HTTPException(400, "Diesen Gerätetyp gibt es nicht")
+    if "guest" in d and len(d) > 2:
+        raise HTTPException(400, "Gast setzen lässt sich nicht mit anderen Änderungen verbinden")
+    if d.get("guest"):
+        hosts = db.q(f"SELECT DISTINCT p.name FROM devices p JOIN devices c ON c.parent_id=p.id WHERE p.id IN ({','.join('?' * len(ids))}) AND coalesce(c.guest,0)=0", ids)
+        if hosts:
+            raise HTTPException(400, "Auf diesen Geräten läuft oder hängt noch etwas, sie können kein Gast sein: " + ", ".join(h["name"] for h in hosts[:5]))
+    if "guest" in d:
+        names = [x["name"] for x in db.q(f"SELECT name FROM devices WHERE id IN ({','.join('?' * len(ids))})", ids)]
+        with audit.track("Geräte", f"{len(names)} Geräte: {'als Gast ausblenden' if d['guest'] else 'aus den Gästen zurückholen'}", {"geräte": names[:40]}):
+            return {"ok": True, "changed": set_guest(ids, bool(d["guest"]))}
     if d.get("delete") and len(d) > 2:
         raise HTTPException(400, "Löschen lässt sich nicht mit anderen Änderungen verbinden")
     add, rem = clean_tags(d.get("tags_add")), {t.lower() for t in clean_tags(d.get("tags_remove"))}

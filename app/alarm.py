@@ -22,6 +22,10 @@ MAX_H = 24 * 14
 def in_maintenance(dev, now=None, devs=None):
     """Zeitpunkt, bis zu dem das Gerät in Wartung ist (auch geerbt vom Wirt), sonst 0."""
     now = now or db.now()
+    if dev and dev.get("guest") is None and dev.get("id"):   # die Abfrage des Aufrufers hat die Spalte nicht geholt
+        dev = {**dev, "guest": (db.one("SELECT guest FROM devices WHERE id=?", (dev["id"],)) or {}).get("guest") or 0}
+    if dev and dev.get("guest"):
+        return now + 10 * 365 * 86400                        # Gäste melden nie
     seen = set()
     while dev and dev["id"] not in seen:
         seen.add(dev["id"])

@@ -86,7 +86,7 @@ def impact(device_id, devices, links, base=lambda t: t):
 def get_dashboard():
     with db.conn() as c:
         c.execute("BEGIN")
-        devices = [dict(r) for r in c.execute("SELECT id, ip, status FROM devices")]
+        devices = [dict(r) for r in c.execute("SELECT id, ip, status FROM devices WHERE coalesce(guest,0)=0")]
         discoveries = [dict(r) for r in c.execute("SELECT state FROM discoveries")]
     return dashboard(devices, discoveries)
 

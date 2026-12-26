@@ -193,7 +193,10 @@ async function load(silent) {
 }
 function render() {
   main.className = ui.view === 'topo' ? 'canvas' : '';
-  ({insights: hook.renderInsights, devices: hook.renderDevices, topo: hook.renderTopo, monitor: hook.renderMonitor, racks: hook.renderRacks, nets: hook.renderNets, ipam: hook.renderIpam, types: hook.renderTypes, finds: hook.renderFinds, integ: hook.renderInteg, system: hook.renderSystem, services: hook.renderServices, patch: hook.renderPatch, tasks: hook.renderTasks, backups: hook.renderBackups})[ui.view]();
+  // Seiten, die ihre Daten erst holen: beim Auffrischen (alle 15 Sekunden) nicht leeren und die Stelle halten, an der man gerade liest
+  const same = ui.shown === ui.view, top = main.scrollTop; ui.shown = ui.view;
+  const done = ({insights: hook.renderInsights, devices: () => hook.renderDevices(same), topo: hook.renderTopo, monitor: hook.renderMonitor, racks: hook.renderRacks, nets: hook.renderNets, ipam: hook.renderIpam, types: hook.renderTypes, finds: hook.renderFinds, integ: hook.renderInteg, system: hook.renderSystem, services: () => hook.renderServices(same), patch: () => hook.renderPatch(same), tasks: () => hook.renderTasks(same), backups: () => hook.renderBackups(same)})[ui.view]();
+  if (same && done && done.then) done.then(() => { if (ui.view === ui.shown && main.scrollTop === 0 && top > 0) main.scrollTop = top; });
 }
 // Seitenmenü: am Desktop ein-/ausklappbar (gemerkt), am Handy als Schublade
 const navStore = v => { try { if (v === undefined) return localStorage.getItem('homeatlas.nav'); localStorage.setItem('homeatlas.nav', v); } catch (e) { /* ohne Speicher gilt die Wahl bis zum Neuladen */ } return null; };

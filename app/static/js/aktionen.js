@@ -1,5 +1,5 @@
 // HomeAtlas – Aktionen: alles, was ein Klick auf data-act auslöst.
-import {ACT, ui} from './zustand.js';
+import {ACT, hook, ui} from './zustand.js';
 import {$, PAL, PASSIVE, S, STATUS, TYPEDEF, addrsOf, api, bt, cam, dev, dropRoomPos, esc, floorsSorted, kidsOf, load, main, multi, navDrawer, panel, render, run, shelfOf, toast, topOf, typeOpts, vlan, vtag, wlan} from './kern.js';
 import {applyCam, bulkBar, fitView, renderTopo, toggleMulti} from './topologie.js';
 import {thForm, closePanel, devOpts, deviceForm, linkForm, openForm, ppMap, ppN, ppSave, ppUsed, showDevice, showFloors, showLink, showRoom, vlanOpts} from './panel.js';
@@ -46,9 +46,16 @@ Object.assign(ACT, {
   devFold: d => { const k = ui.devGroup + '|' + d.g; ui.devClosed.has(k) ? ui.devClosed.delete(k) : ui.devClosed.add(k); drawDevices(); },
   devSelNone: () => { ui.devSel.clear(); drawDevices(); },
   devTags: d => tagForm(+d.id),
+  devGuests: () => { ui.devGuests = !ui.devGuests; if (ui.view === 'devices') hook.renderDevices(true); else $('#tabs [data-view="devices"]').click(); },
+  devGuest: d => { const x = dev(+d.id); if (x && confirm(`„${x.name}“ als Gast ausblenden? Das Gerät verschwindet aus Topologie und Listen, wird nicht mehr überwacht und meldet nichts mehr. Zurückholen unter Geräte → Gäste.`))
+    run(async () => { await api('POST', '/api/devlist/bulk', {ids: [x.id], guest: true}); hook.closePanel(); await load(true); }, 'Als Gast ausgeblendet'); },
+  guestBack: d => run(async () => { await api('POST', '/api/devlist/bulk', {ids: [+d.id], guest: false}); await load(true); }, 'Zurückgeholt'),
+  guestDel: d => { if (confirm(`Gast „${d.name}“ endgültig löschen? Sieht ein Scan das Gerät wieder, erscheint es als neuer Fund.`)) run(async () => { await api('POST', '/api/devlist/bulk', {ids: [+d.id], delete: true}); await load(true); }, 'Gelöscht'); },
+  discGuest: d => run(async () => { await api('POST', `/api/discoveries/${d.id}/guest`); await load(true); }, 'Als Gast ausgeblendet'),
   devBulk: d => bulkForm(d.what),
   devPatch: d => { ui.patchDev = +d.id; $('#tabs [data-view="patch"]').click(); },
   patchAll: () => { ui.patchDev = null; renderPatch(true); },
+  monWeek: () => { ui.monWeek = !ui.monWeek; try { localStorage.setItem('homeatlas.monweek', ui.monWeek ? '1' : '0'); } catch (e) { /* gilt dann bis zum Neuladen */ } hook.renderMonitor(); },
   thEdit: d => thForm(d.id ? dev(+d.id) : null),
   mxRange: d => { ui.mxRange = d.r; if (ui.sel) showDevice(ui.sel, true); },
   svcFromDev: d => run(async () => { const s = await api('GET', '/api/services/suggest/' + d.id); svcForm({name: s.name, url: s.url, icon: s.icon, device_id: +d.id}); }),

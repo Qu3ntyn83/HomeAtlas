@@ -316,6 +316,14 @@ Unter **Geräte** stehen alle Geräte in einer Liste, jedes mit seinem Zustand: 
 - **Sammelaktionen:** Geräte ankreuzen (oder eine ganze Gruppe), dann Tags, Typ, Bereich, Raum oder Wartung für alle setzen. Löschen verlangt die Zahl der Geräte als Bestätigung.
 - Der Hinweis auf Updates führt in den **Patchstand dieses Geräts**; dort zeigt „Alle Geräte zeigen“ wieder die ganze Liste.
 
+### Gäste
+
+Geräte, die nicht zum Haushalt gehören (Besuch, Nachbarn im Gäste-WLAN, das Handy des Handwerkers), kennzeichnest du als **Gast**: in der Geräteliste über die Sammelaktion „Als Gast“, im Gerätepanel oder bei einem neuen Fund über „Gast“.
+
+Ein Gast verschwindet aus Topologie, Geräteliste, Dashboard, Patchstand, Aufgaben und MCP. Seine Checks werden abgeschaltet, Nachrichten gibt es zu ihm keine. Gelöscht wird er nicht: HomeAtlas erkennt ihn über MAC- oder IP-Adresse wieder, wenn Scan oder Anbindung ihn das nächste Mal sehen, und meldet ihn nicht erneut als Fund. Die Adresse bleibt im IPAM als belegt sichtbar.
+
+Unter **Geräte → Gäste** stehen alle Gäste mit Adresse und letztem Kontakt; dort holst du sie zurück oder löschst sie. Handys mit wechselnder MAC-Adresse erscheinen in jedem neuen WLAN als neues Gerät; das lässt sich nur am Handy abstellen.
+
 ### Syslog von Netzwerkgeräten
 
 Für Geräte, auf denen kein Melder laufen kann (Switches, Access Points, Firewall, NAS, USV), nimmt HomeAtlas Syslog per UDP an. Einschalten unter **System → Syslog-Empfang**, dann am Gerät als Syslog-Ziel die Adresse von HomeAtlas und den Port (Standard 514) eintragen.

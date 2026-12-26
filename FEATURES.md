@@ -234,6 +234,7 @@ Daten aus der OPNsense (beim Abgleich der Anbindung), abgeglichen mit der Dokume
 - **Eigene Bereiche:** der Bereich ergibt sich aus dem Typ, lässt sich je Gerät aber durch einen eigenen ersetzen („Medien“, „Büro“)
 - **Sammelaktionen:** mehrere Geräte wählen und Tags, Typ, Bereich, Raum oder Wartung in einem Schritt setzen, oder löschen
 - Aus der Geräteliste führt der Update-Hinweis direkt in den Patchstand dieses einen Geräts
+- **Gäste:** Geräte, die nicht zum Haushalt gehören, als Gast kennzeichnen (Geräteliste, Gerätepanel oder direkt bei den Funden). Sie verschwinden aus Topologie, Listen, Dashboard, Aufgaben und MCP, werden nicht überwacht und melden nichts. HomeAtlas kennt sie weiter und erkennt sie wieder, statt sie erneut als Fund zu melden; unter Geräte → Gäste lassen sie sich zurückholen
 - Melder-Skripte für Linux (sh) und Windows (PowerShell 5.1), Abruf direkt von HomeAtlas, Einrichtung mit einem Befehl
 - API-Schlüssel mit dem Recht „Melden“: darf nur Berichte abliefern
 - ausbleibende Meldung ist selbst ein Problem; Benachrichtigung je neuem Problem
