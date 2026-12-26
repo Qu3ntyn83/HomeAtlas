@@ -90,6 +90,13 @@ class ProtectTests(unittest.TestCase):
         self.assertEqual((by["docs"]["level"], by["docs"]["device"]), ("ok", None))
         self.assertEqual(protect.backrest_parse(None), [])
 
+    def test_backrest_sends_selector(self):
+        # Backrest ab 1.x lehnt GetOperations mit leerem Body ab ("empty selector", HTTP 500); {"selector": {}} liefert alle Operationen
+        seen = []
+        i = db.one("SELECT * FROM integrations WHERE id=?", (db.insert("integrations", {"kind": "backrest", "enabled": 1, "config": {"host": "x"}}),))
+        protect.sync_backrest(i, post=lambda path, body: seen.append((path, body)) or {"operations": []})
+        self.assertEqual(seen, [("/v1.Backrest/GetOperations", {"selector": {}})])
+
 
 if __name__ == "__main__":
     unittest.main()
