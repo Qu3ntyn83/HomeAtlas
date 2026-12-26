@@ -4,7 +4,7 @@ import pytest
 
 from tests_ui.conftest import Ui
 
-VIEWS = ["insights", "topo", "monitor", "services", "patch", "backups", "tasks", "racks", "nets", "ipam", "finds", "integ", "system"]
+VIEWS = ["insights", "devices", "topo", "monitor", "services", "patch", "backups", "tasks", "racks", "nets", "ipam", "finds", "integ", "system"]
 
 
 @pytest.mark.parametrize("view", VIEWS)
@@ -310,3 +310,47 @@ def test_syslog_einschalten_und_ansehen(ui, lab):
     page.click('#panel button[data-act="syslogOpen"]')
     page.wait_for_selector("#panel h2:has-text('Syslog: Firewall')")
     ui.app.api.post("/api/settings/save", json={"syslog_enabled": "0", "syslog_port": "514", "syslog_min_sev": "4"})
+
+
+def test_geraeteliste_gruppieren_taggen_sammeln_und_zum_patchstand(ui, lab):
+    ui.app.api.post("/api/report", json={"host": "pc", "device_id": lab["PC"], "interval_h": 24,
+                                          "updates": {"total": 5, "security": 2, "manager": "apt", "reboot": True}})
+    page = ui.go("devices")
+    page.wait_for_selector(".dvgroup")
+    assert page.locator(".dvr").count() >= 6
+    assert "Updates · 2 Sicherheit" in page.locator('.dvr[data-id="%d"]' % lab["PC"]).text_content()
+    # gruppieren nach Bereich: die Firewall steht unter Netzwerk
+    page.click('button[data-act="devGroup"][data-g="area"]')
+    assert page.locator('.dvgroup:has(.dvgt b:text-is("Netzwerk")) .dvr[data-id="%d"]' % lab["Firewall"]).count() == 1
+    # ein Gerät taggen
+    page.click('.dvr[data-id="%d"] button[data-act="devTags"]' % lab["NAS"])
+    page.fill("#tagf [name=tags]", "Backup, Produktiv")
+    page.click("#tagf button[type=submit]")
+    page.wait_for_selector('.dvr[data-id="%d"] .tag:text-is("Backup")' % lab["NAS"])
+    # zwei Geräte wählen und gemeinsam Tag und eigenen Bereich setzen
+    for name in ("Host", "PC"):
+        page.check('.dvr[data-id="%d"] input[type=checkbox]' % lab[name])
+    assert "2 gewählt" in page.locator(".dvbulk").text_content()
+    page.click('.dvbulk button[data-what="tags"]')
+    page.fill("#bulkf [name=add]", "Produktiv")
+    page.click("#bulkf button[type=submit]")
+    page.wait_for_function("ids => ids.every(i => ((HA.S.devices.find(d => d.id === i).meta || {}).tags || []).includes('Produktiv'))", arg=[lab["Host"], lab["PC"]])
+    page.click('.dvbulk button[data-what="area"]')
+    page.fill("#bulkf [name=area]", "Büro")
+    page.click("#bulkf button[type=submit]")
+    page.wait_for_selector('.dvgroup:has(.dvgt b:text-is("Büro")) .dvr[data-id="%d"]' % lab["PC"])
+    page.click('button[data-act="devSelNone"]')
+    # nach Tag filtern: drei Geräte tragen „Produktiv“
+    page.click('.dvtags button[data-tag="Produktiv"]')
+    page.wait_for_function("document.querySelectorAll('.dvr').length === 3")
+    page.click('button[data-act="devGroup"][data-g="tag"]')
+    assert page.locator('.dvgroup:has(.dvgt .tag:text-is("Backup")) .dvr').count() == 1
+    page.click('.dvtags button[data-act="devTag"][data-tag=""]')
+    # vom Gerät zum Patchstand dieses Geräts
+    page.click('.dvr[data-id="%d"] button[data-act="devPatch"]' % lab["PC"])
+    page.wait_for_function("HA.st.view === 'patch'")
+    page.wait_for_selector("#main .pill:has-text('nur PC')")
+    assert page.locator("#main table.t tbody tr").count() == 1
+    page.click('button[data-act="patchAll"]')
+    page.wait_for_function("document.querySelectorAll('#main table.t tbody tr').length > 1")
+    ui.app.api.post("/api/devlist/bulk", json={"ids": [lab["Host"], lab["PC"], lab["NAS"]], "tags": [], "area_own": ""})

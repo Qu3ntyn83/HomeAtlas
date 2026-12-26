@@ -193,7 +193,7 @@ async function load(silent) {
 }
 function render() {
   main.className = ui.view === 'topo' ? 'canvas' : '';
-  ({insights: hook.renderInsights, topo: hook.renderTopo, monitor: hook.renderMonitor, racks: hook.renderRacks, nets: hook.renderNets, ipam: hook.renderIpam, types: hook.renderTypes, finds: hook.renderFinds, integ: hook.renderInteg, system: hook.renderSystem, services: hook.renderServices, patch: hook.renderPatch, tasks: hook.renderTasks, backups: hook.renderBackups})[ui.view]();
+  ({insights: hook.renderInsights, devices: hook.renderDevices, topo: hook.renderTopo, monitor: hook.renderMonitor, racks: hook.renderRacks, nets: hook.renderNets, ipam: hook.renderIpam, types: hook.renderTypes, finds: hook.renderFinds, integ: hook.renderInteg, system: hook.renderSystem, services: hook.renderServices, patch: hook.renderPatch, tasks: hook.renderTasks, backups: hook.renderBackups})[ui.view]();
 }
 // Seitenmenü: am Desktop ein-/ausklappbar (gemerkt), am Handy als Schublade
 const navStore = v => { try { if (v === undefined) return localStorage.getItem('homeatlas.nav'); localStorage.setItem('homeatlas.nav', v); } catch (e) { /* ohne Speicher gilt die Wahl bis zum Neuladen */ } return null; };
