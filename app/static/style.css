@@ -593,3 +593,5 @@ button.tag{cursor:pointer}button.tag:hover,.tag.on{background:hsl(var(--h) 60% 5
   .dvc{grid-area:c}.dvr>.dot{grid-area:d}.dvn{grid-area:n}.dve{grid-area:e}.dvi{grid-area:i}.dvg{grid-area:g}.dvs{grid-area:s}.dvt,.dvo{display:none}
   .dvg:empty,.dvi:empty{display:none}
 }
+.monweek{display:flex;align-items:center;gap:10px;width:100%;margin-top:22px;padding:10px 14px;background:var(--panel);border:1px solid var(--border);border-radius:10px;color:var(--text);font:inherit;font-size:14px;cursor:pointer;text-align:left}
+.monweek:hover{background:var(--panel2)}.monweek .car{color:var(--muted);width:12px}.monweek .muted{font-size:12.5px}.monweek+.box,.monweek+.hint{margin-top:8px}

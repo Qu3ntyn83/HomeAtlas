@@ -79,7 +79,7 @@ function draw() {
       `<span class="dvi mono">${esc(d.ip || '')}</span><span class="dvo">${ui.devGroup === 'room' ? '' : esc(d.room || '')}</span>` +
       `<span class="dvg">${tagsOf(d).map(t => tagChip(t, 'devTag')).join('')}${edit ? `<button type="button" class="tagadd" data-act="devTags" data-id="${d.id}" title="Tags bearbeiten" aria-label="Tags von ${esc(d.name)} bearbeiten">+</button>` : ''}</span>` +
       `<span class="dvs">${stateHtml(d, r)}${patchHtml(d, r)}</span>` +
-      (edit ? `<button type="button" class="btn sm dve" data-act="edit" data-id="${d.id}" title="Bearbeiten" aria-label="${esc(d.name)} bearbeiten">✎</button>` : '') + '</div>'; };
+      (edit ? `<button type="button" class="btn sm dve" data-act="editDevice" data-id="${d.id}" title="Bearbeiten" aria-label="${esc(d.name)} bearbeiten">✎</button>` : '') + '</div>'; };
   let h = `<div class="page devpage${edit ? '' : ' ro'}"><div class="bar"><h2>Geräte</h2>${edit ? '<button class="btn pri" data-act="addDevice">+ Gerät</button>' : ''}` +
     searchBox('devq', ui.devQ, 'Suchen: Name, IP, Tag, Problem …') + '</div>' +
     `<div class="dvbar"><span class="muted">Gruppieren nach</span><span class="seg">${GROUPS.map(([k, l]) => `<button class="btn sm${ui.devGroup === k ? ' on' : ''}" data-act="devGroup" data-g="${k}" aria-pressed="${ui.devGroup === k}">${l}</button>`).join('')}</span>` +
