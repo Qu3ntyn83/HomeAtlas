@@ -75,3 +75,47 @@ class DevlistTests(unittest.TestCase):
         devlist.bulk({"ids": [self.sw], "delete": True})
         self.assertIsNone(db.one("SELECT id FROM devices WHERE id=?", (self.sw,)))
         self.assertIsNotNone(db.one("SELECT id FROM devices WHERE id=?", (self.host,)))
+
+    def test_guests_are_hidden_silent_and_stay_known(self):
+        from app import alarm, main, scanner, tasks
+        db.x("INSERT INTO checks(device_id,name,kind,target,status,enabled) VALUES(?,?,?,?,?,1)", (self.sw, "Ping", "ping", "x", "down"))
+        db.x("INSERT INTO checks(device_id,name,kind,target,status,enabled) VALUES(?,?,?,?,?,0)", (self.sw, "HTTP", "http", "x", "unknown"))
+        db.insert("links", {"a_id": self.sw, "b_id": self.host, "kind": "cable"})
+        with self.assertRaises(HTTPException):                                                # auf dem Host läuft die VM: kein Gast
+            devlist.bulk({"ids": [self.host], "guest": True})
+        self.assertEqual(devlist.bulk({"ids": [self.sw], "guest": True})["changed"], 1)
+        self.assertEqual(devlist.bulk({"ids": [self.sw], "guest": True})["changed"], 0)       # zweimal schadet nicht
+        with self.assertRaises(HTTPException):
+            devlist.bulk({"ids": [self.sw], "guest": True, "room": "x"})
+        self.assertEqual([g["name"] for g in devlist.guests()["guests"]], ["Switch"])
+        self.assertNotIn(self.sw, [r["id"] for r in devlist.overview()["rows"]])
+        self.assertNotIn(self.sw, [r["id"] for r in reports.patchstate()["rows"]])
+        self.assertEqual(db.q("SELECT enabled FROM checks WHERE device_id=? ORDER BY id", (self.sw,)), [{"enabled": 0}, {"enabled": 0}])
+        self.assertTrue(alarm.in_maintenance({"id": self.sw, "meta": {}}))                    # Gäste melden nie, auch ohne die Spalte in der Abfrage
+        self.assertFalse(alarm.in_maintenance({"id": self.host, "meta": {}}))
+        self.assertFalse([t for t in tasks.derived() if t.get("device_id") == self.sw])
+
+        class Req:
+            class state:
+                user = {"username": "admin", "role": "admin"}
+        st = main._state(Req)
+        self.assertEqual((self.sw in [d["id"] for d in st["devices"]], st["guests"], st["links"], [c for c in st["checks"] if c.get("device_id") == self.sw]),
+                         (False, 1, [], []))
+        # das Gerät bleibt bekannt: ein Fund mit seiner Adresse wird nicht neu angelegt
+        self.assertIsNotNone(db.one("SELECT id FROM devices WHERE ip='192.168.1.2' AND guest=1"))
+        devlist.bulk({"ids": [self.sw], "guest": False})
+        self.assertEqual(db.q("SELECT enabled FROM checks WHERE device_id=? ORDER BY id", (self.sw,)), [{"enabled": 1}, {"enabled": 0}])   # nur was vorher an war
+        self.assertIn(self.sw, [r["id"] for r in devlist.overview()["rows"]])
+        self.assertEqual(len(main._state(Req)["links"]), 1)
+        self.assertTrue(scanner is not None)
+
+    def test_discovery_can_become_a_guest(self):
+        from app import main
+        db.x("INSERT INTO discoveries(ip,mac,vendor,hostname,guess,last_seen,first_seen,state) VALUES(?,?,?,?,?,?,?,'pending')",
+             ("192.168.1.77", "aa:bb:cc:dd:ee:ff", "Apple", "iphone-von-besuch", {"type": "smartphone"}, db.now(), db.now()))
+        did = db.one("SELECT id FROM discoveries")["id"]
+        main.discovery(str(did), "guest")
+        self.assertIsNone(db.one("SELECT id FROM discoveries"))
+        g = devlist.guests()["guests"]
+        self.assertEqual((len(g), g[0]["mac"], g[0]["ip"]), (1, "aa:bb:cc:dd:ee:ff", "192.168.1.77"))
+

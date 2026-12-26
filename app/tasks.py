@@ -20,7 +20,7 @@ def derived(now=None):
     """Aufgaben, die sich aus dem Zustand ergeben."""
     now = now or db.now()
     out = []
-    for d in db.q("SELECT id, name, type, meta FROM devices"):
+    for d in db.q("SELECT id, name, type, meta FROM devices WHERE coalesce(guest,0)=0"):
         meta = d.get("meta") or {}
         for key, lvl, text in reports.problems(meta.get("report"), now, reports.thresholds(meta)):
             if key in (meta.get("report_ack") or {}):       # quittiert: keine Aufgabe mehr
@@ -79,7 +79,7 @@ def listing(now=None):
 def lage(now=None):
     """Je Bereich: Geräte, was nicht erreichbar ist, fehlgeschlagene Checks, Handlungsbedarf, fällige Aufgaben."""
     now = now or db.now()
-    devs = db.q("SELECT id, name, type, status, meta FROM devices")
+    devs = db.q("SELECT id, name, type, status, meta FROM devices WHERE coalesce(guest,0)=0")
     by_id = {d["id"]: d for d in devs}
     out = {k: {"key": k, "label": v, "devices": 0, "offline": [], "checks": [], "todo": [], "tasks": []} for k, v in types.AREAS.items()}
     for d in devs:

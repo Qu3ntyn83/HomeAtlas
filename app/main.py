@@ -20,7 +20,7 @@ ICON_CACHE = db.DATA / "icons"
 ICON_SOURCES = ["https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/{}.svg",
                 "https://raw.githubusercontent.com/homarr-labs/dashboard-icons/main/svg/{}.svg"]
 _icon_miss = {}
-VERSION = "0.51.1"
+VERSION = "0.52.0"
 
 
 def _build_id():
@@ -141,8 +141,11 @@ def _state(request):
         "settings": {k: v for k, v in db.settings().items() if k != "notify_url" or request.state.user["role"] == "admin"},
         "vlans": db.q("SELECT * FROM vlans ORDER BY vid IS NULL, vid, id"),
         "racks": db.q("SELECT * FROM racks ORDER BY id"),
-        "devices": db.q("SELECT * FROM devices ORDER BY id"),
-        "links": db.q("SELECT * FROM links ORDER BY id"),
+        # Gäste (Geräte, die nicht zum Haushalt gehören) bleiben in der Datenbank, damit Scan und Anbindungen sie wiedererkennen,
+        # tauchen in der Oberfläche aber nirgends auf. Verwaltet werden sie über die Geräteliste.
+        "devices": db.q("SELECT * FROM devices WHERE coalesce(guest,0)=0 ORDER BY id"),
+        "guests": db.one("SELECT count(*) n FROM devices WHERE guest=1")["n"],
+        "links": db.q("SELECT * FROM links WHERE a_id NOT IN (SELECT id FROM devices WHERE guest=1) AND b_id NOT IN (SELECT id FROM devices WHERE guest=1) ORDER BY id"),
         "wlans": db.q("SELECT * FROM wlans ORDER BY ssid COLLATE NOCASE"),
         "types": types.all_types(),
         "icons": types.list_icons(),
@@ -150,7 +153,7 @@ def _state(request):
         "navlinks": db.q("SELECT * FROM navlinks ORDER BY sort, label COLLATE NOCASE"),
         "floors": db.q("SELECT * FROM floors ORDER BY sort, id"),
         "rooms": db.q("SELECT * FROM rooms ORDER BY name COLLATE NOCASE"),
-        "checks": monitor.light(),
+        "checks": [c for c in monitor.light() if c.get("device_id") not in devlist.guest_ids()],
         "services": services.light(),
         "discoveries": db.q("SELECT * FROM discoveries ORDER BY state='ignored', last_seen DESC"),
         "integrations": [_mask(i) for i in db.q("SELECT * FROM integrations ORDER BY id")],
@@ -338,6 +341,10 @@ def discovery(did: str, action: str):
         if action == "approve":
             ids.append(_approve(d))
             db.x("DELETE FROM discoveries WHERE id=?", (d["id"],))
+        elif action == "guest":                              # als Gerät merken, damit es wiedererkannt wird, und sofort ausblenden
+            ids.append(_approve(d))
+            db.x("DELETE FROM discoveries WHERE id=?", (d["id"],))
+            devlist.set_guest([ids[-1]], True)
         elif action == "ignore":
             db.x("UPDATE discoveries SET state='ignored' WHERE id=?", (d["id"],))
         elif action == "restore":

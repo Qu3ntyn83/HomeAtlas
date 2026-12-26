@@ -70,7 +70,7 @@ def _cfg():
 
 def _devices():
     out = {}
-    for d in db.q("SELECT id, name, type, ip, parent_id, meta FROM devices"):
+    for d in db.q("SELECT id, name, type, ip, parent_id, meta, guest FROM devices"):
         for ip in [d.get("ip")] + [a.get("ip") for a in ((d.get("meta") or {}).get("addrs") or []) if isinstance(a, dict)]:
             if ip:
                 out.setdefault(ip, d)

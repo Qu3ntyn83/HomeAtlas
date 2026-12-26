@@ -394,3 +394,31 @@ def test_ueberwachung_diese_woche_ist_eingeklappt_und_laesst_sich_oeffnen(ui, la
     assert page.locator('button[data-act="monWeek"]').get_attribute("aria-expanded") == "true"      # bleibt beim Auffrischen offen
     page.click('button[data-act="monWeek"]')
     page.wait_for_selector('button[data-act="monWeek"][aria-expanded="false"]')
+
+
+def test_gaeste_ausblenden_und_zurueckholen(ui, lab):
+    gid = ui.app.device(name="Handy Besuch", type="smartphone", ip="192.168.1.199", mac="aa:bb:cc:00:00:99", status="online")
+    other = ui.app.device(name="Tablet Nachbar", type="tablet", ip="192.168.1.198", status="online")
+    page = ui.go("devices")
+    page.wait_for_selector('.dvr[data-id="%d"]' % gid)
+    for i in (gid, other):
+        page.check('.dvr[data-id="%d"] input[type=checkbox]' % i)
+    page.click('.dvbulk button[data-what="guest"]')
+    page.click("#bulkf button[type=submit]")
+    page.wait_for_function("HA.S.guests === 2")
+    assert page.evaluate("ids => HA.S.devices.some(d => ids.includes(d.id))", [gid, other]) is False
+    assert page.locator('.dvr[data-id="%d"]' % gid).count() == 0
+    page.evaluate("document.querySelector('#tabs [data-view=\"topo\"]').click()")
+    assert "Handy Besuch" not in page.locator("#main").text_content()                    # auch in der Topologie weg
+    page = ui.go("devices")
+    page.click('a[data-act="devGuests"]')
+    page.wait_for_selector(".dvr.guest")
+    assert page.locator(".dvr.guest").count() == 2 and "aa:bb:cc:00:00:99" in page.locator("#main").text_content()
+    page.click('.dvr.guest[data-id="%d"] button[data-act="guestBack"]' % gid)
+    page.wait_for_function("id => HA.S.guests === 1 && HA.S.devices.some(d => d.id === id)", arg=gid)
+    page.wait_for_function("document.querySelectorAll('.dvr.guest').length === 1")
+    page.click('.dvr.guest button[data-act="guestDel"]')                                 # Rückfrage wird im Test bestätigt
+    page.wait_for_function("HA.S.guests === 0")
+    page.click('button[data-act="devGuests"]')
+    page.wait_for_selector('.dvr[data-id="%d"]' % gid)
+    ui.app.api.post("/api/devlist/bulk", json={"ids": [gid], "delete": True})

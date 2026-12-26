@@ -34,8 +34,8 @@ def t_overview(a):
 
 def t_find_devices(a):
     q = "%" + str(a.get("query") or "").strip().lower() + "%"
-    rows = db.q(f"SELECT {DEV_FIELDS} FROM devices WHERE lower(name) LIKE ? OR lower(coalesce(hostname,'')) LIKE ? OR coalesce(ip,'') LIKE ? "
-                "OR lower(coalesce(mac,'')) LIKE ? OR lower(coalesce(room,'')) LIKE ? OR lower(type) LIKE ? ORDER BY name COLLATE NOCASE LIMIT ?",
+    rows = db.q(f"SELECT {DEV_FIELDS} FROM devices WHERE coalesce(guest,0)=0 AND (lower(name) LIKE ? OR lower(coalesce(hostname,'')) LIKE ? OR coalesce(ip,'') LIKE ? "
+                "OR lower(coalesce(mac,'')) LIKE ? OR lower(coalesce(room,'')) LIKE ? OR lower(type) LIKE ?) ORDER BY name COLLATE NOCASE LIMIT ?",
                 (q, q, q, q, q, q, max(1, min(100, int(a.get("limit") or 30)))))
     return {"count": len(rows), "devices": [_dev(d) for d in rows]}
 
@@ -274,7 +274,7 @@ def mcp_get():
 # ---------------------------------------------------------------- Kurzstatus (Home Assistant)
 def summary():
     now = db.now()
-    devs = [d for d in db.q("SELECT id, name, type, status, meta FROM devices") if types.base(d["type"]) not in ("group", "patchpanel", "shelf", "blank", "cablemgmt")]
+    devs = [d for d in db.q("SELECT id, name, type, status, meta FROM devices WHERE coalesce(guest,0)=0") if types.base(d["type"]) not in ("group", "patchpanel", "shelf", "blank", "cablemgmt")]
     checks = [c for c in monitor.light() if c.get("enabled")]
     p = reports.patchstate()
     t = tasks.listing(now)

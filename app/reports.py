@@ -328,7 +328,7 @@ def patchstate():
     now = db.now()
     from . import alarm, jobs
     rows, unknown, st = [], [], db.settings()
-    all_devs = db.q("SELECT id, name, type, os, ip, status, parent_id, meta, ext_id, integration_id FROM devices ORDER BY name COLLATE NOCASE")
+    all_devs = db.q("SELECT id, name, type, os, ip, status, parent_id, meta, ext_id, integration_id, guest FROM devices WHERE coalesce(guest,0)=0 ORDER BY name COLLATE NOCASE")
     devs = {d["id"]: d for d in all_devs}
     for d in all_devs:
         meta = d.get("meta") or {}

@@ -290,7 +290,7 @@ def plan(devices, groups):
 def generate(groups):
     made = 0
     have = {(c["device_id"], c["kind"], c["target"], c["port"]) for c in db.q("SELECT device_id,kind,target,port FROM checks")}
-    for c in plan(db.q("SELECT * FROM devices"), set(groups)):
+    for c in plan(db.q("SELECT * FROM devices WHERE coalesce(guest,0)=0"), set(groups)):
         key = (c["device_id"], c["kind"], c["target"], c["port"])
         if key not in have:
             have.add(key)
@@ -335,7 +335,7 @@ def overview():
 def preview():
     """Was „aus der Dokumentation erzeugen“ je Bereich anlegen würde."""
     have = {(c["device_id"], c["kind"], c["target"], c["port"]) for c in db.q("SELECT device_id,kind,target,port FROM checks")}
-    devs = {d["id"]: d for d in db.q("SELECT * FROM devices")}
+    devs = {d["id"]: d for d in db.q("SELECT * FROM devices WHERE coalesce(guest,0)=0")}
     counts = {k: 0 for k in AREAS}
     for c in plan(list(devs.values()), set(AREAS)):
         if (c["device_id"], c["kind"], c["target"], c["port"]) not in have:

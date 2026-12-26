@@ -46,6 +46,12 @@ Object.assign(ACT, {
   devFold: d => { const k = ui.devGroup + '|' + d.g; ui.devClosed.has(k) ? ui.devClosed.delete(k) : ui.devClosed.add(k); drawDevices(); },
   devSelNone: () => { ui.devSel.clear(); drawDevices(); },
   devTags: d => tagForm(+d.id),
+  devGuests: () => { ui.devGuests = !ui.devGuests; if (ui.view === 'devices') hook.renderDevices(true); else $('#tabs [data-view="devices"]').click(); },
+  devGuest: d => { const x = dev(+d.id); if (x && confirm(`„${x.name}“ als Gast ausblenden? Das Gerät verschwindet aus Topologie und Listen, wird nicht mehr überwacht und meldet nichts mehr. Zurückholen unter Geräte → Gäste.`))
+    run(async () => { await api('POST', '/api/devlist/bulk', {ids: [x.id], guest: true}); hook.closePanel(); await load(true); }, 'Als Gast ausgeblendet'); },
+  guestBack: d => run(async () => { await api('POST', '/api/devlist/bulk', {ids: [+d.id], guest: false}); await load(true); }, 'Zurückgeholt'),
+  guestDel: d => { if (confirm(`Gast „${d.name}“ endgültig löschen? Sieht ein Scan das Gerät wieder, erscheint es als neuer Fund.`)) run(async () => { await api('POST', '/api/devlist/bulk', {ids: [+d.id], delete: true}); await load(true); }, 'Gelöscht'); },
+  discGuest: d => run(async () => { await api('POST', `/api/discoveries/${d.id}/guest`); await load(true); }, 'Als Gast ausgeblendet'),
   devBulk: d => bulkForm(d.what),
   devPatch: d => { ui.patchDev = +d.id; $('#tabs [data-view="patch"]').click(); },
   patchAll: () => { ui.patchDev = null; renderPatch(true); },
