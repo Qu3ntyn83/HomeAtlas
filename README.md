@@ -340,7 +340,9 @@ Das ist kein Log-Archiv. Firewall-Logs mit Zehntausenden Zeilen am Tag gehören 
 
 Die SNMP-Anbindung liest bei jedem Abgleich (Standard alle 15 Minuten) die Zähler der Ports und rechnet daraus Durchsatz, Auslastung und neue Übertragungsfehler. Im Gerätepanel des Switches stehen sie unter „Ports“, dazu das PoE-Budget, wenn der Switch es meldet.
 
-Als Problem gelten: mehr als 100 Übertragungsfehler seit dem letzten Abgleich, Auslastung ab 90 %, PoE-Budget ab 90 % belegt und ein Port ohne Link, an dem laut Doku (Verbindung mit Portangabe) ein Gerät hängt. Die Grenzen stehen unter **Patchstand → Schwellwerte**. Für Ports mit dokumentierter Verbindung oder LLDP-Nachbar gibt es einen Verlauf des Durchsatzes.
+Als Problem gelten: mehr als 100 Übertragungsfehler seit dem letzten Abgleich, bei WLAN-Schnittstellen eine Fehlerquote ab 2 %, Auslastung ab 90 %, PoE-Budget ab 90 % belegt und ein Port ohne Link, an dem laut Doku (Verbindung mit Portangabe) ein Gerät hängt. Die Grenzen stehen unter **Patchstand → Schwellwerte**. Für Ports mit dokumentierter Verbindung oder LLDP-Nachbar gibt es einen Verlauf des Durchsatzes.
+
+WLAN-Schnittstellen eines Access Points (Namen wie `wifi1ap4`, `ath0`, `wlan0`) verlieren im Normalbetrieb Pakete: Clients am Rand der Reichweite, Geräte im Stromsparmodus. Eine feste Zahl an Fehlern sagt dort nichts. HomeAtlas liest für sie zusätzlich die Paketzähler und bewertet je Richtung den Anteil der Fehler an den Paketen seit dem letzten Abgleich. Unter 1000 Paketen in einer Richtung gibt es keine Bewertung. Liefert das Gerät keine Paketzähler, meldet die Schnittstelle keine Übertragungsfehler.
 
 ### Updates per Klick
 
