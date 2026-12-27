@@ -1,4 +1,5 @@
 """Anbindungen: SNMP-Switches."""
+import re
 import shutil
 import subprocess
 
@@ -45,6 +46,14 @@ def speed_label(mbps):
     return "100M"
 
 
+# WLAN-Schnittstellen am Namen: Access Points (UniFi, OpenWrt) melden ihre SSIDs als Ethernet (ifType 6) mit Namen wie wifi1ap4.
+WIFI_NAME = re.compile(r"^(wifi|ath|wlan|wl|ra|rai|rax|apcli|vwire)\d", re.I)
+
+
+def is_wifi(name):
+    return bool(WIFI_NAME.match(name or ""))
+
+
 def build_ifaces(w):
     """w: dict der Walk-Ergebnisse → Portliste. Getrennt vom Abruf, damit es testbar bleibt."""
     locport = w.get("lldp_loc", {})
@@ -59,20 +68,41 @@ def build_ifaces(w):
         typ = w.get("type", {}).get(idx, "6")
         if not (typ in ("6", "117", "62", "69") or "ethernet" in typ.lower()):   # Ethernet, GbE, Fast Ethernet
             continue
+        wifi = is_wifi(name)
         oper = w.get("oper", {}).get(idx, "")
         n = neigh.get(idx) or neigh.get(name2lldp.get(name, "-")) or {}
         ifaces.append({"idx": int(idx), "name": name, "alias": w.get("alias", {}).get(idx, ""),
                        "up": oper in ("1", "up") or oper.startswith("up"),
                        "speed": speed_label(w.get("speed", {}).get(idx)), "pvid": w.get("pvid", {}).get(idx),
-                       **n})
+                       **({"wifi": True} if wifi else {}), **n})
     return sorted(ifaces, key=lambda i: i["idx"])
 
 
 STAT_OIDS = {"in": "1.3.6.1.2.1.31.1.1.1.6", "out": "1.3.6.1.2.1.31.1.1.1.10", "ein": "1.3.6.1.2.1.2.2.1.14", "eout": "1.3.6.1.2.1.2.2.1.20",
              "din": "1.3.6.1.2.1.2.2.1.13", "dout": "1.3.6.1.2.1.2.2.1.19", "admin": "1.3.6.1.2.1.2.2.1.7",
              "poe": "1.3.6.1.2.1.105.1.1.1.6", "poe_budget": "1.3.6.1.2.1.105.1.3.1.1.2", "poe_used": "1.3.6.1.2.1.105.1.3.1.1.4"}
+# Paketzähler, nur für WLAN-Schnittstellen abgefragt: ohne sie lässt sich keine Fehlerquote bilden. Erst 64 Bit, sonst 32 Bit.
+PKT_OIDS = {"pin": ("1.3.6.1.2.1.31.1.1.1.7", "1.3.6.1.2.1.2.2.1.11"), "pout": ("1.3.6.1.2.1.31.1.1.1.11", "1.3.6.1.2.1.2.2.1.17")}
 SPEED_MBPS = {"100M": 100, "1G": 1000, "2.5G": 2500, "5G": 5000, "10G": 10000, "25G": 25000, "40G": 40000}
-PORT_TH = {"port_err": 100, "port_util": 90, "poe_util": 90}      # Fehler je Abgleich, Auslastung in Prozent, PoE-Budget in Prozent
+# Fehler je Abgleich (Kabel), Fehlerquote in Prozent (WLAN), Auslastung in Prozent, PoE-Budget in Prozent
+PORT_TH = {"port_err": 100, "port_err_wifi": 2, "port_util": 90, "poe_util": 90}
+WIFI_MIN_PKTS = 1000              # darunter sagt eine Quote nichts aus (Leerlauf, ein einzelner Client am Rand der Reichweite)
+
+
+def _de(n):
+    return f"{n:,}".replace(",", ".")
+
+
+def wifi_error_rate(cur, old):
+    """Schlechtere der beiden Richtungen als (prozent, fehler, pakete, richtung) oder None, wenn Zähler fehlen oder zu wenig lief."""
+    worst = None
+    for e, p, word in (("eout", "pout", "gesendeten"), ("ein", "pin", "empfangenen")):
+        if None in (cur.get(e), cur.get(p), old.get(e), old.get(p)) or cur[e] < old[e] or cur[p] < old[p]:
+            continue
+        err, total = cur[e] - old[e], cur[p] - old[p] + cur[e] - old[e]
+        if total >= WIFI_MIN_PKTS and (worst is None or err / total > worst[0] / 100):
+            worst = (err / total * 100, err, total, word)
+    return worst
 
 
 def _num(v):
@@ -86,6 +116,8 @@ def port_stats(w, ifaces, prev, now, linked=None, th=None):
     """Zähler eines Abgleichs gegen den vorigen rechnen. Gibt (ifaces mit Werten, neuer Zählerstand, Probleme, PoE) zurück.
 
     prev: {"ts": zeit, "ports": {idx: {in, out, err, up}}} vom letzten Abgleich oder None.
+    Kabelports melden ab th["port_err"] neuen Fehlern. WLAN-Schnittstellen verlieren im Normalbetrieb Pakete (Clients am Rand
+    der Reichweite, Stromsparen), dort zählt die Fehlerquote je Richtung ab th["port_err_wifi"] Prozent.
     linked: {portname: name der Gegenstelle} für Ports, an denen laut Doku etwas hängt.
     Probleme: [(schlüssel, stufe, text)]. Ein Zähler, der kleiner geworden ist (Neustart, Überlauf), wird übersprungen.
     """
@@ -99,6 +131,9 @@ def port_stats(w, ifaces, prev, now, linked=None, th=None):
         k = str(i["idx"])
         cur = {"in": _num((w.get("in") or {}).get(k)), "out": _num((w.get("out") or {}).get(k)),
                "err": sum(_num((w.get(x) or {}).get(k)) or 0 for x in ("ein", "eout")), "up": bool(i.get("up"))}
+        if i.get("wifi"):
+            cur.update({x: _num((w.get(x) or {}).get(k)) for x in ("pin", "pout")},
+                       ein=_num((w.get("ein") or {}).get(k)) or 0, eout=_num((w.get("eout") or {}).get(k)) or 0)
         stat["ports"][k] = cur
         adm = str((w.get("admin") or {}).get(k, "1")).split("(")[0].strip()
         i["admin"] = adm in ("1", "up")
@@ -116,7 +151,14 @@ def port_stats(w, ifaces, prev, now, linked=None, th=None):
             mbps = SPEED_MBPS.get(i.get("speed"))
             if mbps and (i.get("in_bps") is not None or i.get("out_bps") is not None):
                 i["util"] = round(max(i.get("in_bps") or 0, i.get("out_bps") or 0) / (mbps * 1e6) * 100, 1)
-            if th["port_err"] and (i.get("err") or 0) >= th["port_err"]:
+            rate = wifi_error_rate(cur, o) if i.get("wifi") else None
+            if rate:
+                i["err_pct"] = round(rate[0], 1)
+            if i.get("wifi"):
+                if rate and th["port_err_wifi"] and rate[0] >= th["port_err_wifi"]:
+                    probs.append((f"port:err:{i['name']}", "warn", f"{label}: {f'{rate[0]:.1f}'.replace('.', ',')} % Übertragungsfehler seit dem letzten Abgleich "
+                                  f"({_de(rate[1])} von {_de(rate[2])} {rate[3]} Paketen)"))
+            elif th["port_err"] and (i.get("err") or 0) >= th["port_err"]:
                 probs.append((f"port:err:{i['name']}", "warn", f"{label}: {i['err']} Übertragungsfehler seit dem letzten Abgleich"))
             if th["port_util"] and (i.get("util") or 0) >= th["port_util"]:
                 probs.append((f"port:util:{i['name']}", "warn", f"{label} ist zu {i['util']:.0f} % ausgelastet"))
@@ -174,6 +216,15 @@ def sync_snmp(integ):
             w[k] = _walk(host, com, o) if ifaces else {}
         except Exception:
             w[k] = {}
+    if any(i.get("wifi") for i in ifaces):
+        for k, pair in PKT_OIDS.items():
+            for o in pair:
+                try:
+                    w[k] = _walk(host, com, o)
+                except Exception:
+                    w[k] = {}
+                if w[k]:
+                    break
     sysname, descr = w["sys"].get("5.0", ""), w["sys"].get("1.0", "")
     dev = db.one("SELECT * FROM devices WHERE id=?", (integ.get("device_id") or 0,)) or \
         db.one("SELECT * FROM devices WHERE ip=?", (host,))
