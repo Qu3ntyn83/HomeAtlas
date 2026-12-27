@@ -556,10 +556,17 @@ ol.steps{margin:0;padding-left:20px;display:grid;gap:10px}pre.cmd{background:var
 
 /* Verlauf im Gerätepanel */
 .mxh{display:flex;align-items:center;gap:10px}.mxh .seg{margin-left:auto;text-transform:none;letter-spacing:0}
-.mxc{margin:0 0 10px}.mxt{display:flex;gap:8px;align-items:baseline;font-size:12.5px;margin-bottom:2px}.mxt b{font-weight:600}.mxt .muted{margin-left:auto;font-size:11.5px}
-.mxc svg{display:block;width:100%;height:46px;background:var(--panel2);border:1px solid var(--border);border-radius:6px}
-.mxl{fill:none;stroke:var(--link);stroke-width:1.4;vector-effect:non-scaling-stroke}.mxa{fill:var(--link);opacity:.12}
-.mxpk{fill:none;stroke:var(--warn);stroke-width:1;stroke-dasharray:2 3;vector-effect:non-scaling-stroke;opacity:.8}
+.mxc{margin:0 0 12px}.mxt{display:flex;gap:8px;align-items:baseline;font-size:12.5px;margin-bottom:2px}.mxt b{font-weight:600}.mxt .muted{margin-left:auto;font-size:11.5px;text-align:right}
+.mxt .mxr.live{color:var(--text)}
+.mxsvg{display:block;width:100%;height:auto;background:var(--panel2);border:1px solid var(--border);border-radius:8px;touch-action:pan-y;cursor:crosshair;user-select:none;-webkit-user-select:none}
+.mxl{fill:none;stroke:var(--link);stroke-width:1.5}.mxarea{fill:var(--link);opacity:.11}.mxg{stroke:var(--border);stroke-width:.6}
+.mxa{fill:var(--muted);font:8.5px var(--sans)}.mxpk{fill:none;stroke:var(--link);stroke-width:.8;stroke-dasharray:1.5 2.5;opacity:.75}
+.mxcmp{fill:none;stroke:#f59e0b;stroke-width:1.4;stroke-dasharray:5 3}.mxth{stroke-width:.8;stroke-dasharray:4 3}.mxth.warn{stroke:var(--warn)}.mxth.bad{stroke:var(--bad)}
+.mxthl{font:7.5px var(--sans)}.mxthl.warn{fill:var(--warn)}.mxthl.bad{fill:var(--bad)}
+.mxcur{stroke:var(--text);stroke-width:.7;opacity:.6;pointer-events:none}.mxdot{fill:var(--link);stroke:var(--bg);stroke-width:1.2;pointer-events:none}.mxdot.c2{fill:#f59e0b}
+.mxsel{fill:var(--link);opacity:.16;pointer-events:none}.mxsvg path,.mxsvg text{pointer-events:none}
+.mxtools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:12px;margin-bottom:8px}.mxtools .muted{margin-left:auto}.mxtools .btn{margin-left:auto}
+.mxcmpl{display:inline-flex;align-items:center;gap:6px;color:var(--muted)}.mxcmpl select{font:inherit;padding:3px 6px;max-width:150px}.mxkey{width:14px;border-top:2px dashed #f59e0b}
 .svcnote.acked{opacity:.6}.ackrow{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}.ackrow .btn{font-size:11.5px;padding:2px 7px}
 .portstat{margin-top:8px}.portstat summary{cursor:pointer;font-size:13px;color:var(--muted)}.portstat table{margin-top:6px;font-size:12.5px}
 /* Syslog */

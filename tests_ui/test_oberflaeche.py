@@ -422,3 +422,52 @@ def test_gaeste_ausblenden_und_zurueckholen(ui, lab):
     page.click('button[data-act="devGuests"]')
     page.wait_for_selector('.dvr[data-id="%d"]' % gid)
     ui.app.api.post("/api/devlist/bulk", json={"ids": [gid], "delete": True})
+
+
+def _verlauf(app, dev_id, key, start_pct, step):
+    """Werte der letzten 20 Stunden direkt in die Datenbank schreiben (über die Schnittstelle gibt es nur „jetzt“)."""
+    import glob
+    import sqlite3
+    import time
+    db = sqlite3.connect(glob.glob(app.dir.name + "/*.db")[0], timeout=10)
+    now = int(time.time())
+    db.executemany("INSERT INTO metrics(device_id,key,ts,res,v,vmax) VALUES(?,?,?,?,?,?)",
+                   [(dev_id, key, now - (40 - i) * 1800, 0, start_pct + i * step, start_pct + i * step) for i in range(40)])
+    db.commit()
+    db.close()
+
+
+def test_graph_zeigt_achse_schwelle_wert_zoom_und_vergleich(ui, lab):
+    for name in ("Host", "NAS"):
+        ui.app.api.post("/api/report", json={"host": name.lower(), "device_id": lab[name], "interval_min": 5, "disks": [{"mount": "/", "used_pct": 80, "size_gb": 100}]})
+    _verlauf(ui.app, lab["Host"], "disk:/", 70, 0.4)                # steigt bis knapp unter die Schwelle von 85 %
+    _verlauf(ui.app, lab["NAS"], "disk:/", 40, 0.1)
+    page = ui.go("topo")
+    ui.reload_state()
+    page.evaluate("HA.ACT.show({id: %d})" % lab["Host"])
+    svg = page.locator('#mx svg.mxsvg[data-key="disk:/"]')
+    svg.wait_for()
+    assert "Hinweis ab 85 %" in svg.text_content()                  # Schwellwert als Linie mit Beschriftung
+    assert svg.locator("text.mxa").count() >= 5                     # Achse: drei Werte, Anfang und Ende
+    box = svg.bounding_box()
+    rest = page.locator("#mx .mxc:has(svg[data-key='disk:/']) .mxr")
+    before = rest.text_content()
+    page.mouse.move(box["x"] + box["width"] * 0.6, box["y"] + box["height"] * 0.5)
+    page.wait_for_function("document.querySelector('#mx .mxr.live')")
+    assert rest.text_content() != before and "%" in rest.text_content() and ":" in rest.text_content()   # Zeit und Wert unter dem Zeiger
+    # Bereich aufziehen zoomt, der Knopf setzt zurück
+    page.mouse.move(box["x"] + box["width"] * 0.35, box["y"] + box["height"] * 0.5)
+    page.mouse.down()
+    page.mouse.move(box["x"] + box["width"] * 0.7, box["y"] + box["height"] * 0.5, steps=6)
+    page.mouse.up()
+    page.wait_for_selector('#mx button[data-act="mxZoomOut"]')
+    assert page.evaluate("HA.st.mxZoom.to - HA.st.mxZoom.from") < 20 * 3600
+    page.click('#mx button[data-act="mxZoomOut"]')
+    page.wait_for_function("!HA.st.mxZoom")
+    # zweites Gerät darüberlegen
+    page.select_option("#mx select[data-mxcmp]", str(lab["NAS"]))
+    page.wait_for_selector('#mx svg.mxsvg[data-key="disk:/"] path.mxcmp')
+    box = page.locator('#mx svg.mxsvg[data-key="disk:/"]').bounding_box()
+    page.mouse.move(box["x"] + box["width"] * 0.5, box["y"] + box["height"] * 0.5)
+    page.wait_for_function("(document.querySelector('#mx .mxr.live') || {textContent: ''}).textContent.includes('NAS')")
+    page.evaluate("HA.st.mxCmp = null")

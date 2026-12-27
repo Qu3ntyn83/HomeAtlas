@@ -31,37 +31,117 @@ function thForm(d) {
 }
 
 // ------------------------------------------------------------ Verlauf der Kennzahlen eines Geräts
+// Je Kennzahl ein Graph mit Achse und Schwellwerten. Finger oder Maus zeigt Zeit und Wert, waagerecht ziehen zoomt,
+// Doppelklick setzt zurück. Ein zweites Gerät lässt sich gestrichelt darüberlegen.
 const MX = {};                                               // je Gerät und Zeitraum: {at, data}
+const MXV = {};                                              // was gerade gezeichnet ist, je Kennzahl: Punkte und Maßstab
 const mxName = k => k === 'load' ? ['Last', '%'] : k === 'mem' ? ['Arbeitsspeicher', '%'] : k === 'temp' ? ['Temperatur', '°C']
   : k.startsWith('disk:') ? ['Belegt ' + k.slice(5), '%'] : k.startsWith('dtemp:') ? ['Platte ' + k.slice(6), '°C']
   : k.startsWith('port:') ? ['Port ' + k.slice(5).replace(/:in$/, ' eingehend').replace(/:out$/, ' ausgehend'), 'Mbit/s'] : [k, ''];
 const mxOrder = k => (k === 'load' ? 0 : k === 'mem' ? 1 : k === 'temp' ? 2 : k.startsWith('disk:') ? 3 : 4) + k;
-function mxChart(key, pts, from, to) {
-  const [name, unit] = mxName(key), W = 300, H = 46, vals = pts.map(p => p[2]);
-  const top = unit === '%' && key !== 'load' ? 100 : unit === 'Mbit/s' ? Math.max(1, Math.max(...vals) * 1.15) : Math.max(10, Math.ceil(Math.max(...vals) * 1.15 / 5) * 5);
-  const X = t => ((t - from) / Math.max(1, to - from) * W).toFixed(1), Y = v => (H - 2 - Math.min(v, top) / top * (H - 6)).toFixed(1);
-  const line = pts.map((p, i) => (i ? 'L' : 'M') + X(p[0]) + ' ' + Y(p[1])).join('');
-  const peak = pts.some(p => p[2] > p[1] + 0.5) ? `<path class="mxpk" d="${pts.map((p, i) => (i ? 'L' : 'M') + X(p[0]) + ' ' + Y(p[2])).join('')}"/>` : '';
-  const last = pts[pts.length - 1][1], hi = Math.max(...vals), lo = Math.min(...pts.map(p => p[1]));
-  const f = v => String(Math.round(v * 10) / 10).replace('.', ',');
-  return `<div class="mxc"><div class="mxt"><span>${esc(name)}</span><b>${f(last)} ${unit}</b><span class="muted">min ${f(lo)} · max ${f(hi)}</span></div>` +
-    `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="${esc(name)}: zuletzt ${f(last)} ${unit}, höchstens ${f(hi)} ${unit}">` +
-    `<path class="mxa" d="${line}L${X(pts[pts.length - 1][0])} ${H}L${X(pts[0][0])} ${H}Z"/>${peak}<path class="mxl" d="${line}"/></svg></div>`;
+const mxTh = (k, th) => k.startsWith('disk:') ? [th.disk_warn, th.disk_bad] : k === 'mem' ? [th.mem_warn, 0] : k === 'load' ? [th.load_warn, 0]
+  : k === 'temp' ? [th.temp_warn, th.temp_bad] : k.startsWith('dtemp:') ? [th.dtemp_warn, th.dtemp_bad] : [0, 0];
+const mxNum = v => String(Math.round(v * 10) / 10).replace('.', ',');
+const mxTime = (t, span) => { const d = new Date(t * 1000), p = n => String(n).padStart(2, '0');
+  return span <= 2 * 86400 ? `${['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'][d.getDay()]} ${p(d.getHours())}:${p(d.getMinutes())}` : span <= 40 * 86400 ? `${p(d.getDate())}.${p(d.getMonth() + 1)}. ${p(d.getHours())}:${p(d.getMinutes())}` : `${p(d.getDate())}.${p(d.getMonth() + 1)}.${String(d.getFullYear()).slice(2)}`; };
+const MXG = {l: 36, r: 314, t: 8, b: 86, w: 320, h: 106};
+function mxChart(key, pts, cmp, from, to, th, cmpName) {
+  const [name, unit] = mxName(key), G = MXG, all = pts.concat(cmp || []);
+  let lo = Math.min(...all.map(p => p[1])), hi = Math.max(...all.map(p => p[2]));
+  const [warn, bad] = mxTh(key, th);
+  for (const v of [warn, bad]) if (v && v <= hi + (hi - lo + 5) * 1.5) hi = Math.max(hi, v);          // Schwelle in Sichtweite: mit ins Bild
+  const pad = Math.max((hi - lo) * 0.12, unit === 'Mbit/s' ? 0.05 : 1); lo = Math.max(0, lo - pad); hi = hi + pad;
+  if (unit === '%' && key !== 'load') hi = Math.min(100, hi);
+  if (hi - lo >= 4) { lo = Math.floor(lo); hi = Math.ceil(hi); if ((hi - lo) % 2) hi += 1; }   // glatte Zahlen an der Achse
+  if (hi - lo < 1e-6) hi = lo + 1;
+  const X = t => G.l + (t - from) / Math.max(1, to - from) * (G.r - G.l), Y = v => G.b - (Math.min(Math.max(v, lo), hi) - lo) / (hi - lo) * (G.b - G.t);
+  const path = (ps, i) => ps.map((p, n) => (n ? 'L' : 'M') + X(p[0]).toFixed(1) + ' ' + Y(p[i]).toFixed(1)).join('');
+  const ticks = [lo, (lo + hi) / 2, hi], last = pts[pts.length - 1][1];
+  MXV[key] = {pts, cmp, from, to, lo, hi, unit, name, cmpName};
+  const thLine = (v, cls, label) => v && v > lo && v <= hi ? `<path class="mxth ${cls}" d="M${G.l} ${Y(v).toFixed(1)}H${G.r}"/><text class="mxthl ${cls}" x="${G.l + 3}" y="${(Y(v) - 2.5).toFixed(1)}">${label} ${v} ${unit}</text>` : '';
+  return `<div class="mxc"><div class="mxt"><span>${esc(name)}</span><b>${mxNum(last)} ${unit}</b><span class="muted mxr" data-rest="min ${mxNum(Math.min(...pts.map(p => p[1])))} · max ${mxNum(Math.max(...pts.map(p => p[2])))}">min ${mxNum(Math.min(...pts.map(p => p[1])))} · max ${mxNum(Math.max(...pts.map(p => p[2])))}</span></div>` +
+    `<svg class="mxsvg" data-key="${esc(key)}" viewBox="0 0 ${G.w} ${G.h}" role="img" aria-label="${esc(name)}: zuletzt ${mxNum(last)} ${unit}, zwischen ${mxNum(lo)} und ${mxNum(hi)} ${unit}${warn ? ', Hinweis ab ' + warn + ' ' + unit : ''}">` +
+    ticks.map(v => `<path class="mxg" d="M${G.l} ${Y(v).toFixed(1)}H${G.r}"/><text class="mxa" x="${G.l - 4}" y="${(Y(v) + 3).toFixed(1)}" text-anchor="end">${mxNum(v)}</text>`).join('') +
+    `<text class="mxa" x="${G.l}" y="${G.h - 5}">${mxTime(from, to - from)}</text><text class="mxa" x="${G.r}" y="${G.h - 5}" text-anchor="end">${mxTime(to, to - from)}</text>` +
+    thLine(warn, 'warn', 'Hinweis ab') + thLine(bad, 'bad', 'dringend ab') +
+    `<path class="mxarea" d="${path(pts, 1)}L${X(pts[pts.length - 1][0]).toFixed(1)} ${G.b}L${X(pts[0][0]).toFixed(1)} ${G.b}Z"/>` +
+    (pts.some(p => p[2] > p[1] + 0.5) ? `<path class="mxpk" d="${path(pts, 2)}"/>` : '') +
+    (cmp && cmp.length > 1 ? `<path class="mxcmp" d="${path(cmp, 1)}"/>` : '') + `<path class="mxl" d="${path(pts, 1)}"/>` +
+    `<rect class="mxsel" x="0" y="${G.t}" width="0" height="${G.b - G.t}"/><path class="mxcur" d="" /><circle class="mxdot" r="3" cx="-9" cy="-9"/><circle class="mxdot c2" r="3" cx="-9" cy="-9"/></svg></div>`;
 }
 function mxHtml(id) {
-  const c = MX[id + '|' + (ui.mxRange || '24h')];
+  const r = ui.mxRange || '24h', c = MX[id + '|' + r], d = dev(id);
   if (!c) return '<p class="muted" style="font-size:13px;margin:0">Lade …</p>';
-  const keys = Object.keys(c.data.series).filter(k => c.data.series[k].length > 1).sort((a, b) => mxOrder(a).localeCompare(mxOrder(b), 'de', {numeric: true}));
-  if (!keys.length) return '<p class="muted" style="font-size:13px;margin:0">Noch zu wenige Werte. Der Verlauf beginnt mit der zweiten Meldung des Melders.</p>';
-  return keys.map(k => mxChart(k, c.data.series[k], c.data.from, c.data.to)).join('');
+  const z = ui.mxZoom && ui.mxZoom.id === id && ui.mxZoom.r === r ? ui.mxZoom : null, from = z ? z.from : c.data.from, to = z ? z.to : c.data.to;
+  const cut = ps => (ps || []).filter(p => p[0] >= from && p[0] <= to);
+  const other = ui.mxCmp && ui.mxCmp !== id && dev(ui.mxCmp) ? MX[ui.mxCmp + '|' + r] : null;
+  const keys = Object.keys(c.data.series).filter(k => cut(c.data.series[k]).length > 1).sort((a, b) => mxOrder(a).localeCompare(mxOrder(b), 'de', {numeric: true}));
+  const cands = S.devices.filter(x => x.id !== id && ((x.meta || {}).report || (x.meta || {}).ifstat)).sort((a, b) => a.name.localeCompare(b.name, 'de'));
+  const tools = `<div class="mxtools">${cands.length ? `<label class="mxcmpl"><span class="mxkey"></span>Vergleichen mit <select data-mxcmp="${id}"><option value="">–</option>${cands.map(x => `<option value="${x.id}"${ui.mxCmp === x.id ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>` : ''}` +
+    (z ? `<button class="btn sm" data-act="mxZoomOut">Ganzen Zeitraum zeigen</button>` : '<span class="muted">Ziehen zoomt · Doppelklick setzt zurück</span>') + '</div>';
+  if (!keys.length) return (z ? tools : '') + '<p class="muted" style="font-size:13px;margin:0">Noch zu wenige Werte. Der Verlauf beginnt mit der zweiten Meldung.</p>';
+  for (const k of Object.keys(MXV)) delete MXV[k];
+  return tools + keys.map(k => mxChart(k, cut(c.data.series[k]), other ? cut(other.data.series[k]) : null, from, to, thOf(d), other ? dev(ui.mxCmp).name : '')).join('');
 }
 async function mxLoad(id, force) {
-  const r = ui.mxRange || '24h', key = id + '|' + r, c = MX[key];
-  if (c && !force && Date.now() - c.at < 60000) return;
-  try { MX[key] = {at: Date.now(), data: await api('GET', `/api/metrics/${id}?range=${r}`)}; } catch (e) { return; }
+  const r = ui.mxRange || '24h', want = [id].concat(ui.mxCmp && ui.mxCmp !== id && dev(ui.mxCmp) ? [ui.mxCmp] : []);
+  let fresh = false;
+  for (const x of want) {
+    const key = x + '|' + r, c = MX[key];
+    if (c && !force && Date.now() - c.at < 60000) continue;
+    try { MX[key] = {at: Date.now(), data: await api('GET', `/api/metrics/${x}?range=${r}`)}; fresh = true; } catch (e) { return; }
+  }
   const box = $('#mx', panel);
-  if (box && ui.sel === id && (ui.mxRange || '24h') === r) box.innerHTML = mxHtml(id);
+  if (fresh && box && ui.sel === id && (ui.mxRange || '24h') === r && !mxDrag) box.innerHTML = mxHtml(id);
 }
+// Zeiger über einem Graphen: Wert ablesen und Bereich aufziehen
+let mxDrag = null;
+function mxAt(svg, e) {
+  const v = MXV[svg.dataset.key]; if (!v) return null;
+  const b = svg.getBoundingClientRect(), x = (e.clientX - b.left) / b.width * MXG.w, t = v.from + (Math.min(Math.max(x, MXG.l), MXG.r) - MXG.l) / (MXG.r - MXG.l) * (v.to - v.from);
+  const near = ps => ps && ps.length ? ps.reduce((a, p) => Math.abs(p[0] - t) < Math.abs(a[0] - t) ? p : a) : null;
+  return {v, x: Math.min(Math.max(x, MXG.l), MXG.r), t, p: near(v.pts), q: near(v.cmp)};
+}
+function mxShow(svg, hit) {
+  const {v, p, q} = hit, X = t => MXG.l + (t - v.from) / Math.max(1, v.to - v.from) * (MXG.r - MXG.l), Y = y => MXG.b - (Math.min(Math.max(y, v.lo), v.hi) - v.lo) / (v.hi - v.lo) * (MXG.b - MXG.t);
+  const cur = $('.mxcur', svg), dots = svg.querySelectorAll('.mxdot'), out = $('.mxr', svg.parentNode);
+  if (!p) return;
+  cur.setAttribute('d', `M${X(p[0]).toFixed(1)} ${MXG.t}V${MXG.b}`);
+  dots[0].setAttribute('cx', X(p[0])); dots[0].setAttribute('cy', Y(p[1]));
+  if (q) { dots[1].setAttribute('cx', X(q[0])); dots[1].setAttribute('cy', Y(q[1])); } else dots[1].setAttribute('cx', -9);
+  out.textContent = `${mxTime(p[0], v.to - v.from)} · ${mxNum(p[1])} ${v.unit}${p[2] > p[1] + 0.5 ? ' (Spitze ' + mxNum(p[2]) + ')' : ''}${q ? ` · ${v.cmpName} ${mxNum(q[1])} ${v.unit}` : ''}`;
+  out.classList.add('live');
+}
+function mxHide(svg) {
+  const out = $('.mxr', svg.parentNode); if (!out) return;
+  $('.mxcur', svg).setAttribute('d', ''); svg.querySelectorAll('.mxdot').forEach(c => c.setAttribute('cx', -9));
+  out.textContent = out.dataset.rest; out.classList.remove('live');
+}
+panel.addEventListener('pointermove', e => {
+  const svg = e.target.closest && e.target.closest('.mxsvg'); if (!svg) return;
+  const hit = mxAt(svg, e); if (!hit) return;
+  mxShow(svg, hit);
+  if (mxDrag && mxDrag.svg === svg) { const a = Math.min(mxDrag.x, hit.x), w = Math.abs(hit.x - mxDrag.x), sel = $('.mxsel', svg); sel.setAttribute('x', a); sel.setAttribute('width', w); mxDrag.t2 = hit.t; mxDrag.w = w; }
+});
+panel.addEventListener('pointerdown', e => {
+  const svg = e.target.closest && e.target.closest('.mxsvg'); if (!svg || e.button > 0) return;
+  const hit = mxAt(svg, e); if (!hit) return;
+  mxDrag = {svg, x: hit.x, t: hit.t, t2: hit.t, w: 0};
+  try { svg.setPointerCapture(e.pointerId); } catch (x) { /* ohne Zeigerbindung endet das Ziehen am Rand */ }
+});
+const mxEnd = () => {
+  const dr = mxDrag; mxDrag = null; if (!dr) return;
+  $('.mxsel', dr.svg).setAttribute('width', 0);
+  if (dr.w < 10 || !ui.sel) return;                           // nur ein Tipp: nichts zoomen
+  const a = Math.min(dr.t, dr.t2), b = Math.max(dr.t, dr.t2); if (b - a < 120) return;
+  ui.mxZoom = {id: ui.sel, r: ui.mxRange || '24h', from: Math.floor(a), to: Math.ceil(b)};
+  const box = $('#mx', panel); if (box) box.innerHTML = mxHtml(ui.sel);
+};
+panel.addEventListener('pointerup', mxEnd); panel.addEventListener('pointercancel', mxEnd);
+panel.addEventListener('pointerleave', e => { const svg = e.target.closest && e.target.closest('.mxsvg'); if (svg && !mxDrag) mxHide(svg); }, true);
+panel.addEventListener('dblclick', e => { if (e.target.closest && e.target.closest('.mxsvg') && ui.mxZoom) { ui.mxZoom = null; const box = $('#mx', panel); if (box && ui.sel) box.innerHTML = mxHtml(ui.sel); } });
+panel.addEventListener('change', e => { const s = e.target.closest && e.target.closest('[data-mxcmp]'); if (!s) return;
+  ui.mxCmp = +s.value || null; const id = +s.dataset.mxcmp, box = $('#mx', panel); if (box) box.innerHTML = mxHtml(id); mxLoad(id).then(() => { const b = $('#mx', panel); if (b && ui.sel === id) b.innerHTML = mxHtml(id); }); });
 
 // Räume, die irgendwo vorkommen: an Geräten, Racks oder schon mit Etage gespeichert
 const knownRooms = () => [...new Set([...allRooms(), ...(S.rooms || []).map(r => r.name)])].sort((a, b) => a.localeCompare(b));
