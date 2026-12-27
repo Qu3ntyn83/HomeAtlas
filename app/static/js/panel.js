@@ -247,9 +247,10 @@ function showDevice(id, keep) {
   { const cs = S.checks.filter(c => c.device_id === id);
     if (cs.length || (d.ip || d.url)) h += `<h3>Überwachung${cs.length ? ` (${cs.filter(c => c.status === 'up').length}/${cs.length} in Ordnung)` : ''}</h3>` +
       cs.map(c => `<div class="rowl" style="flex-wrap:wrap"><span class="dot ${c.enabled && !isNever(c) ? MONDOT[c.status] : ''}"></span><b>${esc(c.name)}</b>` +
-        `<span class="muted" style="font-size:12px">${!c.enabled ? 'pausiert' : isNever(c) ? 'noch nie erreichbar' : c.status === 'down' ? 'ausgefallen seit ' + ago(c.since) : c.status === 'up' ? (c.last_ms != null ? Math.round(c.last_ms) + ' ms' : 'ok') : 'noch kein Ergebnis'}</span>` +
+        `<span class="muted" style="font-size:12px">${!c.enabled ? 'pausiert' : isNever(c) ? 'noch nie erreichbar' : c.status === 'down' ? (c.ack ? 'quittiert · aus seit ' : 'ausgefallen seit ') + ago(c.since) : c.status === 'up' ? (c.last_ms != null ? Math.round(c.last_ms) + ' ms' : 'ok') : 'noch kein Ergebnis'}</span>` +
         `<button class="btn sm" style="margin-left:auto" data-act="editCheck" data-id="${c.id}" aria-label="Check bearbeiten">✎</button>` +
-        (c.status === 'down' && c.last_error ? `<span class="faint" style="flex-basis:100%;font-size:12px;padding-left:17px">${esc(c.last_error)}</span>` : '') + '</div>').join('') +
+        (c.status === 'down' && c.last_error ? `<span class="faint" style="flex-basis:100%;font-size:12px;padding-left:17px">${esc(c.last_error)}${c.ack && c.ack_note ? ' · Notiz: „' + esc(c.ack_note) + '“' : ''}</span>` : '') +
+        (c.status === 'down' && c.enabled && c.ever_up && !ro() ? `<span style="flex-basis:100%;padding-left:17px"><button class="btn sm" data-act="${c.ack ? 'unackCheck' : 'ackCheck'}" data-id="${c.id}">${c.ack ? 'Quittung zurücknehmen' : 'Quittieren …'}</button></span>` : '') + '</div>').join('') +
       `<div class="acts"><button class="btn sm" data-act="newCheck" data-dev="${id}">+ Check</button></div>`; }
   if (integ.length) h += '<h3>Anbindungen</h3>' + integ.map(i => `<div class="rowl"><b>${esc(S.kinds[i.kind].label)}</b><span class="muted">${esc(i.last_status || 'noch nicht synchronisiert')}</span>` +
     `<button class="btn sm" style="margin-left:auto" data-act="sync" data-id="${i.id}">Sync</button></div>`).join('');

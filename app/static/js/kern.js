@@ -236,7 +236,8 @@ function T(x, y, s, o = {}) {
 }
 const IMG = (name, x, y, s) => `<image href="${iconUrl(name)}" x="${x}" y="${y}" width="${s}" height="${s}"/>`;
 // Problem = war schon einmal erreichbar und fällt jetzt aus; „nie erreichbar“ ist ein falsches Ziel, kein Ausfall
-const isProblem = c => c.enabled && c.status === 'down' && !!c.ever_up;
+const isDown = c => c.enabled && c.status === 'down' && !!c.ever_up;
+const isProblem = c => isDown(c) && !c.ack;                  // quittierte Ausfälle zählen nicht als offen
 const isNever = c => c.enabled && c.status === 'down' && !c.ever_up;
 const degraded = d => d.status === 'online' && S.checks.some(c => c.device_id === d.id && isProblem(c));
 const statusDot = (d, x, y, r = 4.5) => `<circle cx="${x}" cy="${y}" r="${r}" fill="${degraded(d) ? '#e3b341' : d.status === 'online' ? PAL.OK : d.status === 'offline' ? PAL.BAD : PAL.FAINT}"/>`;
@@ -259,4 +260,4 @@ const AREA_LABEL = {network: 'Netzwerk', servers: 'Server', storage: 'Speicher',
 
 const ro = () => S && S.role === 'read';
 
-export {$, ACCESS, AREA_LABEL, BANDS, GAP, IMG, IP4MODE, KINDS, LK, MONDOT, NOFLOOR, NOROOM, PAD, PAL, PASSIVE, S, SECS, SPEED_W, STATUS, T, TAB, TYPEDEF, TYPES, addrsOf, ago, allRooms, api, bt, bwTxt, cam, chipKids, dev, dropRoomPos, esc, fit, floorKey, floorOf, floorsSorted, icon, iconUrl, inVlan, int2ip, ip2int, isNet, isNever, isProblem, ispOf, kidsOf, liveOf, liveTxt, lkCol, lkName, lkOf, load, main, match, mbit, multi, navDrawer, onShelf, panel, render, ro, roomEntry, roomOf, roomPos, run, saveRoomPos, searchBox, shelfOf, ssidsOf, stamp, statusDot, svcIcon, toast, topOf, tw, typeIcon, typeOpts, vcol, vlan, vtag, wlan};
+export {isDown, $, ACCESS, AREA_LABEL, BANDS, GAP, IMG, IP4MODE, KINDS, LK, MONDOT, NOFLOOR, NOROOM, PAD, PAL, PASSIVE, S, SECS, SPEED_W, STATUS, T, TAB, TYPEDEF, TYPES, addrsOf, ago, allRooms, api, bt, bwTxt, cam, chipKids, dev, dropRoomPos, esc, fit, floorKey, floorOf, floorsSorted, icon, iconUrl, inVlan, int2ip, ip2int, isNet, isNever, isProblem, ispOf, kidsOf, liveOf, liveTxt, lkCol, lkName, lkOf, load, main, match, mbit, multi, navDrawer, onShelf, panel, render, ro, roomEntry, roomOf, roomPos, run, saveRoomPos, searchBox, shelfOf, ssidsOf, stamp, statusDot, svcIcon, toast, topOf, tw, typeIcon, typeOpts, vcol, vlan, vtag, wlan};

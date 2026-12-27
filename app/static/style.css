@@ -597,3 +597,4 @@ button.tag{cursor:pointer}button.tag:hover,.tag.on{background:hsl(var(--h) 60% 5
 .monweek:hover{background:var(--panel2)}.monweek .car{color:var(--muted);width:12px}.monweek .muted{font-size:12.5px}.monweek+.box,.monweek+.hint{margin-top:8px}
 .dvr.guest{grid-template-columns:12px minmax(140px,1.4fr) minmax(96px,.7fr) minmax(120px,.8fr) minmax(80px,.8fr) minmax(140px,1.2fr) auto}
 @media (max-width:900px){.dvr.guest{grid-template-columns:12px 1fr;grid-template-areas:none}.dvr.guest>*{grid-area:auto;grid-column:2}.dvr.guest>.dot{grid-column:1;grid-row:1}.dvr.guest .dvn{grid-row:1}.dvr.guest .dvt{display:block}.dvr.guest .dvs{justify-content:flex-start!important}}
+.dot.ackd{background:none;border:2px solid var(--bad);box-sizing:border-box}.macked .mrow{opacity:.85}.mrow .btn{margin-left:10px;flex:none}

@@ -6,7 +6,7 @@ import {thForm, closePanel, devOpts, deviceForm, linkForm, openForm, ppMap, ppN,
 import {fillNets, netFiltered, renderNets, staleList, vlanForm, wlanForm} from './racks-netze-funde.js';
 import {checkForm, monBody, monOpen} from './ueberwachung.js';
 import {bulkForm, drawDevices, tagForm} from './geraete.js';
-import {syslogPanel} from './ueberwachung.js';
+import {ackForm, syslogPanel} from './ueberwachung.js';
 import {jobAsk, jobOutput, SVC, TASKS, integForm, integPick, isLocal, patchPackages, publishForm, renderBackups, renderPatch, renderServices, renderTasks, svcForm, taskForm} from './dienste-patch-aufgaben.js';
 import {NOTI, loadAudit, loadBackups, loadKeys, loadNotifiers, loadSources, notiForm, renderSystem} from './system.js';
 import {ispForm, renderTypes, typeForm, uploadFiles} from './isp-typen.js';
@@ -56,6 +56,8 @@ Object.assign(ACT, {
   devPatch: d => { ui.patchDev = +d.id; $('#tabs [data-view="patch"]').click(); },
   patchAll: () => { ui.patchDev = null; renderPatch(true); },
   monWeek: () => { ui.monWeek = !ui.monWeek; try { localStorage.setItem('homeatlas.monweek', ui.monWeek ? '1' : '0'); } catch (e) { /* gilt dann bis zum Neuladen */ } hook.renderMonitor(); },
+  ackCheck: d => ackForm(+d.id),
+  unackCheck: d => run(async () => { await api('DELETE', `/api/monitor/checks/${d.id}/ack`); await load(true); if (ui.view === 'monitor') hook.renderMonitor(); else if (ui.sel) showDevice(ui.sel, true); }, 'Quittung zurückgenommen'),
   thEdit: d => thForm(d.id ? dev(+d.id) : null),
   mxRange: d => { ui.mxRange = d.r; if (ui.sel) showDevice(ui.sel, true); },
   svcFromDev: d => run(async () => { const s = await api('GET', '/api/services/suggest/' + d.id); svcForm({name: s.name, url: s.url, icon: s.icon, device_id: +d.id}); }),
