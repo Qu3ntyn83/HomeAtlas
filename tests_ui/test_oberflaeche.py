@@ -32,6 +32,7 @@ def test_topologie_buendelt_und_merkt_den_schalter(ui, lab):
     page.reload()
     page.wait_for_function("typeof HA !== 'undefined' && !!HA.S && Array.isArray(HA.S.devices)")
     assert page.evaluate("HA.st.bundleOn") is False                                        # gilt je Browser weiter
+    page = ui.go("topo")                                                                   # nach dem Laden öffnet sich die Übersicht
     page.click('[data-act="bundle"]')
     page.wait_for_timeout(200)
     assert count("#links .bundle") == 1
@@ -407,7 +408,7 @@ def test_gaeste_ausblenden_und_zurueckholen(ui, lab):
     page.click("#bulkf button[type=submit]")
     page.wait_for_function("HA.S.guests === 2")
     assert page.evaluate("ids => HA.S.devices.some(d => ids.includes(d.id))", [gid, other]) is False
-    assert page.locator('.dvr[data-id="%d"]' % gid).count() == 0
+    page.wait_for_function("id => !document.querySelector('.dvr[data-id=\"' + id + '\"]')", arg=gid)   # die Liste baut sich nach dem Laden neu auf
     page.evaluate("document.querySelector('#tabs [data-view=\"topo\"]').click()")
     assert "Handy Besuch" not in page.locator("#main").text_content()                    # auch in der Topologie weg
     page = ui.go("devices")
@@ -437,6 +438,22 @@ def _verlauf(app, dev_id, key, start_pct, step):
     db.close()
 
 
+def _hover(page, key, frac, done):
+    """Zeiger auf den Graphen setzen, bis die Anzeige reagiert. Das Auffrischen alle 15 Sekunden baut das Panel neu auf und
+    verwirft dabei die Anzeige unter dem Zeiger – dann hilft nur, den Zeiger noch einmal zu bewegen."""
+    for i in range(8):
+        svg = page.locator(f'#mx svg.mxsvg[data-key="{key}"]')
+        svg.scroll_into_view_if_needed()                      # mit mehreren Kennzahlen liegt der Graph unter dem Bildrand
+        box = svg.bounding_box()
+        page.mouse.move(box["x"] + box["width"] * (frac + i * 0.004), box["y"] + box["height"] * 0.5)
+        try:
+            page.wait_for_function(done, timeout=2500)
+            return
+        except Exception:  # noqa: BLE001 – nächster Versuch
+            continue
+    raise AssertionError("Graph reagiert nicht auf den Zeiger: " + done)
+
+
 def test_graph_zeigt_achse_schwelle_wert_zoom_und_vergleich(ui, lab):
     for name in ("Host", "NAS"):
         ui.app.api.post("/api/report", json={"host": name.lower(), "device_id": lab[name], "interval_min": 5, "disks": [{"mount": "/", "used_pct": 80, "size_gb": 100}]})
@@ -449,13 +466,13 @@ def test_graph_zeigt_achse_schwelle_wert_zoom_und_vergleich(ui, lab):
     svg.wait_for()
     assert "Hinweis ab 85 %" in svg.text_content()                  # Schwellwert als Linie mit Beschriftung
     assert svg.locator("text.mxa").count() >= 5                     # Achse: drei Werte, Anfang und Ende
-    box = svg.bounding_box()
     rest = page.locator("#mx .mxc:has(svg[data-key='disk:/']) .mxr")
     before = rest.text_content()
-    page.mouse.move(box["x"] + box["width"] * 0.6, box["y"] + box["height"] * 0.5)
-    page.wait_for_function("document.querySelector('#mx .mxr.live')")
+    _hover(page, 'disk:/', 0.6, "document.querySelector('#mx .mxr.live')")
     assert rest.text_content() != before and "%" in rest.text_content() and ":" in rest.text_content()   # Zeit und Wert unter dem Zeiger
     # Bereich aufziehen zoomt, der Knopf setzt zurück
+    svg.scroll_into_view_if_needed()
+    box = svg.bounding_box()
     page.mouse.move(box["x"] + box["width"] * 0.35, box["y"] + box["height"] * 0.5)
     page.mouse.down()
     page.mouse.move(box["x"] + box["width"] * 0.7, box["y"] + box["height"] * 0.5, steps=6)
@@ -467,7 +484,47 @@ def test_graph_zeigt_achse_schwelle_wert_zoom_und_vergleich(ui, lab):
     # zweites Gerät darüberlegen
     page.select_option("#mx select[data-mxcmp]", str(lab["NAS"]))
     page.wait_for_selector('#mx svg.mxsvg[data-key="disk:/"] path.mxcmp')
-    box = page.locator('#mx svg.mxsvg[data-key="disk:/"]').bounding_box()
-    page.mouse.move(box["x"] + box["width"] * 0.5, box["y"] + box["height"] * 0.5)
-    page.wait_for_function("(document.querySelector('#mx .mxr.live') || {textContent: ''}).textContent.includes('NAS')")
+    _hover(page, 'disk:/', 0.5, "(document.querySelector('#mx .mxr.live') || {textContent: ''}).textContent.includes('NAS')")
     page.evaluate("HA.st.mxCmp = null")
+
+
+def test_menue_hat_neun_eintraege_und_reiter_fuer_unterseiten(ui, lab):
+    page = ui.go("topo")
+    visible = page.evaluate("[...document.querySelectorAll('#side button[data-view]')].filter(b => getComputedStyle(b).display !== 'none').map(b => b.dataset.view)")
+    assert visible == ["insights", "topo", "devices", "monitor", "services", "patch", "racks", "nets", "system"]
+    assert page.locator("#subtabs").is_hidden()                                           # Topologie hat keine Unterseiten
+    page = ui.go("backups")                                                                # über Menü „Updates & Backups“ und den Reiter
+    assert page.evaluate("document.querySelector('#side button.on').dataset.view") == "patch"
+    assert page.locator("#subtabs button.on").text_content() == "Backups"
+    assert page.locator("#crumb").text_content() == "Updates & Backups · Backups"
+    page = ui.go("finds")
+    assert [b.strip() for b in page.locator("#subtabs button").all_text_contents()][:2] == ["Liste", "Funde"]
+    gid = ui.app.device(name="Besuch", type="smartphone", ip="192.168.1.197")
+    ui.app.api.post("/api/devlist/bulk", json={"ids": [gid], "guest": True})
+    ui.reload_state()
+    page.click('#subtabs button[data-subview="guests"]')                                   # Gäste: ein Reiter, sobald es welche gibt
+    page.wait_for_selector(".dvr.guest")
+    assert page.locator("#crumb").text_content() == "Geräte · Gäste"
+    page.click('#subtabs button[data-subview="devices"]')
+    page.wait_for_function("!document.querySelector('.dvr.guest') && !!document.querySelector('.dvr')")   # die Liste lädt nach
+    assert page.locator("#crumb").text_content() == "Geräte · Liste"
+    ui.app.api.post("/api/devlist/bulk", json={"ids": [gid], "delete": True})
+    page.evaluate("localStorage.removeItem('homeatlas.start')")                           # ohne eigene Wahl öffnet sich die Übersicht
+    page.reload()
+    page.wait_for_function("window.HA && HA.st.view === 'insights'")
+    assert page.locator("#crumb").text_content() == "Übersicht · Lage"
+
+
+def test_lagebild_zeigt_dringendes_und_laesst_quittieren(ui, lab):
+    ui.app.api.post("/api/report", json={"host": "nas", "device_id": lab["NAS"], "interval_h": 24, "updates": {"total": 3, "security": 1, "manager": "apt"},
+                                          "health": {"pools": [{"name": "tank", "kind": "zfs", "state": "DEGRADED"}]}})
+    page = ui.go("insights")
+    page.wait_for_selector(".lb .lbbox.bad")
+    assert "Was braucht mich gerade?" in page.locator(".lb h2").text_content()
+    assert "tank" in page.locator(".lbbox.bad").text_content()
+    assert "1 Rechner mit Sicherheitsupdates" in page.locator(".lb").text_content()
+    page.click('.lbbox.bad button[data-act="lbAck"]')
+    page.wait_for_function("!document.querySelector('.lb .lbbox.bad')")                    # quittiert: nicht mehr dringend
+    page.click('.lb button[data-act="lbGo"][data-view="patch"]')                           # „Einspielen …“ führt zum Patchstand
+    page.wait_for_function("HA.st.view === 'patch'")
+    ui.app.api.post(f"/api/devices/{lab['NAS']}/ack", json={"key": "pool:tank", "on": False})

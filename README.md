@@ -39,7 +39,8 @@ Projektseite: [HomeAtlas auf powerscripting.de](https://powerscripting.de/projek
 | **Updates** | Firmware- und Update-Stände aus UniFi, OPNsense, Proxmox, Synology und Home Assistant, Hinweis am Gerät und per Benachrichtigung, Versionen überspringen |
 | **Scan** | nmap mit Port-, Web- und SNMP-Erkennung, MACs anderer VLANs über die ARP-Tabelle der Firewall, Aufräumen „Nicht mehr gesehen“ |
 | **Anbindungen** | Proxmox, Docker (lokal oder per Proxy), SNMP/LLDP, OPNsense, UniFi, Home Assistant, QNAP, Synology, IPMI/Redfish |
-| **Oberfläche** | einklappbares Menü mit eigenen Links, Suchfelder in allen Auswahllisten, Handy-tauglich, Benutzer mit Lese-/Schreib-/Admin-Recht |
+| **Übersicht** | „Was braucht mich gerade?“: Dringendes und Aufschiebbares getrennt, Hochrechnung für volle Platten, Quittieren direkt aus der Liste |
+| **Oberfläche** | einklappbares Menü mit neun Einträgen, Unterseiten als Reiter, eigene Links, Suchfelder in allen Auswahllisten, Handy-tauglich, Benutzer mit Lese-/Schreib-/Admin-Recht |
 
 Die vollständige Liste steht in **[FEATURES.md](FEATURES.md)**.
 
@@ -438,7 +439,7 @@ Die Oberfläche besteht aus ES-Modulen unter `app/static/js/`, ohne Build-Schrit
 | Modul | Inhalt |
 | --- | --- |
 | `zustand.js` | gemeinsamer Zustand (`ui`), Rückrufe an später geladene Module (`hook`), Aktionsliste (`ACT`) |
-| `kern.js` | Konstanten, Laden der Daten, Ansichtswechsel, Helfer |
+| `kern.js` | Konstanten, Laden der Daten, Ansichtswechsel, Menügruppen und Reiter (`NAVGROUPS`), Helfer |
 | `topologie.js`, `panel.js`, `racks-netze-funde.js`, `ueberwachung.js`, `dienste-patch-aufgaben.js`, `dashboard.js`, `system.js`, `isp-typen.js`, `ipam.js`, `navlinks.js` | je eine Ansicht oder ein Bereich |
 | `aktionen.js` | alles, was ein Klick auf `data-act` auslöst |
 | `start.js` | Ereignisse verdrahten, Anwendung laden |

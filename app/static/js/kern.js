@@ -183,6 +183,8 @@ async function load(silent) {
   document.body.classList.toggle('ro', S.role === 'read');
   document.title = S.settings.title && S.settings.title !== 'HomeAtlas' ? S.settings.title + ' · HomeAtlas' : 'HomeAtlas';
   $('#badge').textContent = S.discoveries.filter(d => d.state === 'pending').length || '';
+  $('#dbadge').textContent = $('#badge').textContent;        // Funde sind ein Reiter unter Geräte: der Zähler steht am Menüpunkt
+  subtabs();
   $('#mbadge').textContent = S.checks.filter(isProblem).length || '';
   $('#scanstate').textContent = S.scanner.running ? `Scan ${S.scanner.running} · ${S.scanner.phase}` : '';
   for (const id of [...multi]) if (!dev(id)) multi.delete(id);
@@ -195,7 +197,7 @@ function render() {
   main.className = ui.view === 'topo' ? 'canvas' : '';
   // Seiten, die ihre Daten erst holen: beim Auffrischen (alle 15 Sekunden) nicht leeren und die Stelle halten, an der man gerade liest
   const same = ui.shown === ui.view, top = main.scrollTop; ui.shown = ui.view;
-  const done = ({insights: hook.renderInsights, devices: () => hook.renderDevices(same), topo: hook.renderTopo, monitor: hook.renderMonitor, racks: hook.renderRacks, nets: hook.renderNets, ipam: hook.renderIpam, types: hook.renderTypes, finds: hook.renderFinds, integ: hook.renderInteg, system: hook.renderSystem, services: () => hook.renderServices(same), patch: () => hook.renderPatch(same), tasks: () => hook.renderTasks(same), backups: () => hook.renderBackups(same)})[ui.view]();
+  const done = ({insights: () => hook.renderInsights(same), devices: () => hook.renderDevices(same), topo: hook.renderTopo, monitor: hook.renderMonitor, racks: hook.renderRacks, nets: hook.renderNets, ipam: hook.renderIpam, types: hook.renderTypes, finds: hook.renderFinds, integ: hook.renderInteg, system: hook.renderSystem, services: () => hook.renderServices(same), patch: () => hook.renderPatch(same), tasks: () => hook.renderTasks(same), backups: () => hook.renderBackups(same)})[ui.view]();
   if (same && done && done.then) done.then(() => { if (ui.view === ui.shown && main.scrollTop === 0 && top > 0) main.scrollTop = top; });
 }
 // Seitenmenü: am Desktop ein-/ausklappbar (gemerkt), am Handy als Schublade
@@ -212,10 +214,35 @@ $('#shade').addEventListener('click', () => navDrawer(false));
 $('#side').addEventListener('click', e => {
   const b = e.target.closest('button[data-view]'); if (!b) return;
   ui.view = b.dataset.view;
+  if (ui.view !== 'devices') ui.devGuests = false;
   navDrawer(false);
-  $('#crumb').textContent = $('.nl', b).textContent;
-  document.querySelectorAll('#side button[data-view]').forEach(x => { x.classList.toggle('on', x === b); x.toggleAttribute('aria-current', x === b); });
+  subtabs();
   hook.closePanel(); render(); hook.renderIpamNav();
+});
+
+// ------------------------------------------------------------ Menü: neun Einträge, zusammengehörige Seiten als Reiter
+// Die Seiten selbst (ui.view) sind geblieben. Im Menü steht je Gruppe nur der erste Eintrag, die übrigen sind Reiter über der Seite.
+const NAVGROUPS = [['insights', 'tasks'], ['devices', 'finds'], ['patch', 'backups'], ['nets', 'ipam'], ['system', 'integ']];
+const SUBLABEL = {insights: 'Lage', tasks: 'Aufgaben', devices: 'Liste', finds: 'Funde', patch: 'Patchstand', backups: 'Backups', nets: 'Netzwerke', ipam: 'IPAM & DNS', system: 'Einstellungen', integ: 'Anbindungen'};
+function subtabs() {
+  const g = NAVGROUPS.find(x => x.includes(ui.view)), lead = g ? g[0] : ui.view, el = $('#subtabs');
+  let name = '';
+  document.querySelectorAll('#side button[data-view]').forEach(x => { const on = x.dataset.view === lead; x.classList.toggle('on', on); x.toggleAttribute('aria-current', on); if (on) name = $('.nl', x).textContent; });
+  const guests = ui.view === 'devices' && ui.devGuests;
+  $('#crumb').textContent = name + (g ? ' · ' + (guests ? 'Gäste' : SUBLABEL[ui.view]) : '');
+  if (!g) { el.hidden = true; el.innerHTML = ''; return; }
+  const pend = S ? S.discoveries.filter(d => d.state === 'pending').length : 0;
+  const tab = (v, label, on, extra) => `<button type="button" data-subview="${v}"${on ? ' class="on" aria-current="page"' : ''}>${label}${extra || ''}</button>`;
+  el.hidden = false;
+  el.innerHTML = g.map(v => tab(v, SUBLABEL[v], v === ui.view && !guests, v === 'finds' && pend ? `<span class="sbadge">${pend}</span>` : '')).join('') +
+    (lead === 'devices' && S && S.guests ? tab('guests', 'Gäste', guests, `<span class="scount">${S.guests}</span>`) : '');
+}
+$('#subtabs').addEventListener('click', e => {
+  const b = e.target.closest('button[data-subview]'); if (!b) return;
+  const v = b.dataset.subview;
+  if (v === 'guests') { ui.devGuests = true; if (ui.view === 'devices') { subtabs(); hook.renderDevices(true); } else { $('#side button[data-view="devices"]').click(); ui.devGuests = true; subtabs(); hook.renderDevices(true); } return; }
+  if (v === 'devices' && ui.view === 'devices') { ui.devGuests = false; subtabs(); hook.renderDevices(true); return; }
+  $(`#side button[data-view="${v}"]`).click();
 });
 
 // ------------------------------------------------------------ Text messen
@@ -260,4 +287,4 @@ const AREA_LABEL = {network: 'Netzwerk', servers: 'Server', storage: 'Speicher',
 
 const ro = () => S && S.role === 'read';
 
-export {isDown, $, ACCESS, AREA_LABEL, BANDS, GAP, IMG, IP4MODE, KINDS, LK, MONDOT, NOFLOOR, NOROOM, PAD, PAL, PASSIVE, S, SECS, SPEED_W, STATUS, T, TAB, TYPEDEF, TYPES, addrsOf, ago, allRooms, api, bt, bwTxt, cam, chipKids, dev, dropRoomPos, esc, fit, floorKey, floorOf, floorsSorted, icon, iconUrl, inVlan, int2ip, ip2int, isNet, isNever, isProblem, ispOf, kidsOf, liveOf, liveTxt, lkCol, lkName, lkOf, load, main, match, mbit, multi, navDrawer, onShelf, panel, render, ro, roomEntry, roomOf, roomPos, run, saveRoomPos, searchBox, shelfOf, ssidsOf, stamp, statusDot, svcIcon, toast, topOf, tw, typeIcon, typeOpts, vcol, vlan, vtag, wlan};
+export {subtabs, isDown, $, ACCESS, AREA_LABEL, BANDS, GAP, IMG, IP4MODE, KINDS, LK, MONDOT, NOFLOOR, NOROOM, PAD, PAL, PASSIVE, S, SECS, SPEED_W, STATUS, T, TAB, TYPEDEF, TYPES, addrsOf, ago, allRooms, api, bt, bwTxt, cam, chipKids, dev, dropRoomPos, esc, fit, floorKey, floorOf, floorsSorted, icon, iconUrl, inVlan, int2ip, ip2int, isNet, isNever, isProblem, ispOf, kidsOf, liveOf, liveTxt, lkCol, lkName, lkOf, load, main, match, mbit, multi, navDrawer, onShelf, panel, render, ro, roomEntry, roomOf, roomPos, run, saveRoomPos, searchBox, shelfOf, ssidsOf, stamp, statusDot, svcIcon, toast, topOf, tw, typeIcon, typeOpts, vcol, vlan, vtag, wlan};

@@ -1,6 +1,6 @@
 // HomeAtlas – Aktionen: alles, was ein Klick auf data-act auslöst.
 import {ACT, hook, ui} from './zustand.js';
-import {$, PAL, PASSIVE, S, STATUS, TYPEDEF, addrsOf, api, bt, cam, dev, dropRoomPos, esc, floorsSorted, kidsOf, load, main, multi, navDrawer, panel, render, run, shelfOf, toast, topOf, typeOpts, vlan, vtag, wlan} from './kern.js';
+import {$, PAL, PASSIVE, S, STATUS, TYPEDEF, addrsOf, api, bt, cam, dev, dropRoomPos, esc, floorsSorted, kidsOf, load, main, multi, navDrawer, panel, render, run, shelfOf, toast, topOf, typeOpts, vlan, vtag, wlan, subtabs} from './kern.js';
 import {applyCam, bulkBar, fitView, renderTopo, toggleMulti} from './topologie.js';
 import {thForm, closePanel, devOpts, deviceForm, linkForm, openForm, ppMap, ppN, ppSave, ppUsed, showDevice, showFloors, showLink, showRoom, vlanOpts} from './panel.js';
 import {fillNets, netFiltered, renderNets, staleList, vlanForm, wlanForm} from './racks-netze-funde.js';
@@ -46,7 +46,7 @@ Object.assign(ACT, {
   devFold: d => { const k = ui.devGroup + '|' + d.g; ui.devClosed.has(k) ? ui.devClosed.delete(k) : ui.devClosed.add(k); drawDevices(); },
   devSelNone: () => { ui.devSel.clear(); drawDevices(); },
   devTags: d => tagForm(+d.id),
-  devGuests: () => { ui.devGuests = !ui.devGuests; if (ui.view === 'devices') hook.renderDevices(true); else $('#tabs [data-view="devices"]').click(); },
+  devGuests: () => { const on = !ui.devGuests; if (ui.view !== 'devices') $('#tabs [data-view="devices"]').click(); ui.devGuests = on; subtabs(); hook.renderDevices(true); },
   devGuest: d => { const x = dev(+d.id); if (x && confirm(`„${x.name}“ als Gast ausblenden? Das Gerät verschwindet aus Topologie und Listen, wird nicht mehr überwacht und meldet nichts mehr. Zurückholen unter Geräte → Gäste.`))
     run(async () => { await api('POST', '/api/devlist/bulk', {ids: [x.id], guest: true}); hook.closePanel(); await load(true); }, 'Als Gast ausgeblendet'); },
   guestBack: d => run(async () => { await api('POST', '/api/devlist/bulk', {ids: [+d.id], guest: false}); await load(true); }, 'Zurückgeholt'),
@@ -58,6 +58,8 @@ Object.assign(ACT, {
   monWeek: () => { ui.monWeek = !ui.monWeek; try { localStorage.setItem('homeatlas.monweek', ui.monWeek ? '1' : '0'); } catch (e) { /* gilt dann bis zum Neuladen */ } hook.renderMonitor(); },
   ackCheck: d => ackForm(+d.id),
   unackCheck: d => run(async () => { await api('DELETE', `/api/monitor/checks/${d.id}/ack`); await load(true); if (ui.view === 'monitor') hook.renderMonitor(); else if (ui.sel) showDevice(ui.sel, true); }, 'Quittung zurückgenommen'),
+  lbGo: d => $(`#side button[data-view="${d.view}"]`).click(),
+  lbAck: d => run(async () => { await api('POST', `/api/devices/${d.id}/ack`, {key: d.key, on: true}); await load(true); hook.renderInsights(true); }, 'Quittiert'),
   thEdit: d => thForm(d.id ? dev(+d.id) : null),
   mxRange: d => { ui.mxRange = d.r; ui.mxZoom = null; if (ui.sel) showDevice(ui.sel, true); },
   mxZoomOut: () => { ui.mxZoom = null; if (ui.sel) showDevice(ui.sel, true); },

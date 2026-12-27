@@ -11,9 +11,11 @@ Vollständige Übersicht, was HomeAtlas kann. Einrichtung und Betrieb stehen in 
 
 ## Oberfläche
 
-- Seitenmenü links, einklappbar auf eine Symbolleiste (wird im Browser gemerkt); auf dem Handy als Schublade
+- Seitenmenü links mit neun Einträgen, einklappbar auf eine Symbolleiste (wird im Browser gemerkt); auf dem Handy als Schublade
+- **Zusammengehörige Seiten als Reiter** über der Seite: Übersicht (Lage, Aufgaben), Geräte (Liste, Funde, Gäste), Updates & Backups (Patchstand, Backups),
+  Netz (Netzwerke, IPAM & DNS), System (Einstellungen, Anbindungen); der Zähler neuer Funde steht am Menüpunkt *Geräte* und am Reiter
 - **Eigene Links im Menü** (z. B. Radarr, IPMI) mit aufklappbaren Kategorien, Reihenfolge, Icon; Adresse und Icon aus einem Gerät übernehmbar
-- Unterpunkte je Netz unter *IPAM & DNS*
+- Unterpunkte je Netz unter *Netz*, sobald der Reiter *IPAM & DNS* offen ist
 - **Auswahlfelder mit Suche** in allen Formularen ab 8 Einträgen: Tippen grenzt ein (ohne Groß-/Kleinschreibung und Akzente), Pfeiltasten, Enter, Escape;
   Mehrfachauswahlen mit Filterfeld und Zähler
 - Eigenes Logo, Favicon und App-Symbol; „Zum Startbildschirm hinzufügen“ legt HomeAtlas wie eine App ab
@@ -127,6 +129,8 @@ Daten aus der OPNsense (beim Abgleich der Anbindung), abgeglichen mit der Dokume
   E-Mail (SMTP). Je Ziel: Bereiche, nur Ausfälle/nur Wiederkehr, **Ruhezeit** (z. B. 22:00–07:00, auch nur für bestimmte Bereiche),
   Meldungen aus der Ruhezeit danach gesammelt oder gar nicht; gebündelt, Testmeldung je Ziel, letzter Fehler am Ziel sichtbar.
   Eine bisher eingetragene ntfy-/Webhook-Adresse wird beim Update als Ziel übernommen
+- **Ausgefallene Checks quittieren** mit Notiz und Frist (24 Stunden, 7 Tage oder bis er wieder läuft): zählt nicht mehr als Problem, steht unter *Quittiert*,
+  die Quittierung endet von selbst, sobald der Check wieder in Ordnung ist
 - **Gatus-Export** der Checks
 - Verlauf: Einzelergebnisse 12 Stunden, Stundenwerte 8 Tage, Ereignisse 30 Tage
 
@@ -218,6 +222,8 @@ Daten aus der OPNsense (beim Abgleich der Anbindung), abgeglichen mit der Dokume
 - **Hardware-Zustand:** SMART je Platte (Fehler, defekte Sektoren, SSD-Verschleiß, Temperatur), ZFS-Pools, Linux-RAID, wärmster Fühler; Probleme erscheinen im Patchstand und gehen als Nachricht raus
 - **Hardware-Inventar** im Gerätepanel: Hersteller, Modell, Seriennummer, Mainboard, BIOS, Prozessor, Arbeitsspeicher, Platten und Netzwerkkarten mit Seriennummer und MAC
 - **Verlauf** im Gerätepanel: Last, Arbeitsspeicher, Plattenbelegung und Temperaturen als Graph über 24 Stunden, 7 Tage, 30 Tage oder ein Jahr; ältere Werte werden zu Stunden- und Tageswerten verdichtet (Mittel und Höchstwert)
+- **Graphen bedienbar:** Achse mit Werten, Warn- und Kritisch-Schwelle als Linie, Wert und Zeitpunkt unter dem Zeiger, Zoom durch Aufziehen eines Bereichs,
+  Vergleich mit einem zweiten Gerät in derselben Kurve
 - **Schwellwerte einstellbar:** Platte, Arbeitsspeicher, Last, Temperaturen und SSD-Verschleiß allgemein (Patchstand → Schwellwerte) und abweichend je Gerät; 0 schaltet eine Prüfung ab
 - **Wartung:** Gerät für 1, 4 oder 24 Stunden in Wartung setzen; in der Zeit geht für das Gerät und alles, was darauf läuft, keine Nachricht raus. Besteht ein Problem danach noch, kommt die Nachricht dann
 - **Quittieren:** Ein Problem im Patchstand zur Kenntnis nehmen; es zählt nicht mehr als Handlungsbedarf und erzeugt keine Aufgabe, bis es verschwindet
@@ -242,11 +248,15 @@ Daten aus der OPNsense (beim Abgleich der Anbindung), abgeglichen mit der Dokume
 
 ## Aufgaben und Lage
 
+- **„Was braucht mich gerade?“** oben auf der Übersicht: *Dringend* (ausgefallene Checks mit Einordnung, ob nur der Dienst oder auch der Host weg ist; defekte Platten, Pools)
+  und *Bei Gelegenheit* (Sicherheitsupdates, Neustarts und offene Updates je zusammengefasst, volle Platten mit Hochrechnung „voll in etwa n Tagen“ aus dem Verlauf der
+  letzten 7 Tage, neue Funde, überfällige Aufgaben). Quittiertes, Geräte in Wartung und Gäste fehlen dort; darunter, was gerade läuft (Wartung, Update-Aufträge) und der Backup-Stand
+- Quittieren und „Gerät öffnen“ direkt aus dem Lagebild; die Übersicht ist die Startseite, solange keine andere gewählt ist
 - **Lage nach Bereich** (Netzwerk, Server, Speicher, Dienste, Smarthome …) auf Dashboard und Aufgabenseite: was ist nicht erreichbar, welche Checks schlagen fehl, wo ist etwas zu tun
 - eigene Aufgaben, einmalig oder wiederkehrend (alle n Tage), optional an einem Gerät; Erledigen rückt wiederkehrende weiter
 - abgeleitete Aufgaben aus Patchstand, Firmware und Zertifikaten, die von selbst verschwinden
 - Benachrichtigung bei überfälligen Aufgaben, Vorschläge für typische Wartungsaufgaben
-- Startseite je Browser wählbar (Topologie, Dashboard, Dienste, Aufgaben, Patchstand, Überwachung)
+- Startseite je Browser wählbar (Übersicht, Topologie, Dienste, Aufgaben, Patchstand, Überwachung)
 
 ## Schreiben und Zugriff von außen
 

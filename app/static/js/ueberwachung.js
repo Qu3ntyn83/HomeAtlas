@@ -116,7 +116,7 @@ function ackForm(id) {
   const c = (ui.MON ? ui.MON.checks : S.checks).find(x => x.id === id); if (!c || ro()) return;
   openForm('Ausfall quittieren', [['note', 'Notiz (freiwillig)', 'text', 'z. B. bekannt, Ersatzteil bestellt'],
     ['hours', 'Gilt', 'select', [['0', 'bis der Check wieder läuft'], ['24', 'für 24 Stunden'], ['168', 'für 7 Tage']]]], {hours: '0'},
-  async v => { await api('POST', `/api/monitor/checks/${id}/ack`, {note: v.note, hours: +v.hours}); await load(true); if (ui.view === 'monitor') hook.renderMonitor(); else if (c.device_id && dev(c.device_id)) hook.showDevice(c.device_id); });
+  async v => { await api('POST', `/api/monitor/checks/${id}/ack`, {note: v.note, hours: +v.hours}); await load(true); hook.closePanel(); if (ui.view === 'monitor') hook.renderMonitor(); else if (ui.view === 'insights') hook.renderInsights(true); else if (c.device_id && dev(c.device_id)) hook.showDevice(c.device_id); });
   $('form', panel).insertAdjacentHTML('afterbegin', `<p style="margin-top:0"><b>${esc(c.device || (dev(c.device_id) || {}).name || c.name)}</b> <span class="muted">${esc(c.name)}</span></p><p class="muted" style="font-size:12.5px">Der Ausfall bleibt sichtbar, zählt aber nicht mehr als offen: nicht im Zähler am Menü, nicht in der Geräteliste, nicht im Lagebild. Läuft der Check wieder und fällt später erneut aus, gilt das als neuer Ausfall.</p>`);
 }
 export {ackForm, syslogPanel};
