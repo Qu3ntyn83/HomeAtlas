@@ -1,6 +1,6 @@
 // HomeAtlas – Überwachung.
 import {hook, ui} from './zustand.js';
-import {$, MONDOT, S, ago, api, dev, esc, isNever, isProblem, main, match, panel, searchBox, stamp, toast} from './kern.js';
+import {$, MONDOT, S, ago, api, dev, esc, isDown, isNever, isProblem, load, main, match, panel, ro, searchBox, stamp, toast} from './kern.js';
 import {updatesHtml} from './topologie.js';
 import {closeBtn, devOpts, openForm, openPanel} from './panel.js';
 
@@ -19,20 +19,24 @@ function monRow(c) {
 }
 function monBody() {
   if (!ui.MON) return '<div class="hint">lädt …</div>';
-  const all = ui.MON.checks, on = all.filter(c => c.enabled), down = on.filter(isProblem), never = on.filter(isNever), wait = on.filter(c => c.status === 'unknown');
+  const all = ui.MON.checks, on = all.filter(c => c.enabled), down = on.filter(isProblem), acked = on.filter(c => isDown(c) && c.ack), never = on.filter(isNever), wait = on.filter(c => c.status === 'unknown');
   if (!all.length) return `<div class="hint"><b>Noch keine Überwachung.</b><br>HomeAtlas kann aus der Dokumentation Checks ableiten: einen Ping je Gerät mit IP, ` +
     `einen Port-Check je bekanntem Dienst (SSH, Proxmox, SMB …) und einen HTTP-Check je Weboberfläche.` +
     `<div class="acts"><button class="btn pri" data-act="genChecks">Aus Dokumentation erzeugen</button><button class="btn" data-act="newCheck">+ Check von Hand</button></div></div>` + updatesHtml();
   const f = c => match(monQ, c.device, c.name, c.target, c.port, KINDS_CHECK[c.kind], ui.MON.areas[c.area], c.status === 'down' ? 'ausgefallen problem' : '');
-  let h = `<div class="mbanner ${down.length ? 'bad' : 'ok'}"><span class="dot ${down.length ? 'offline' : 'online'}"></span><b>${down.length ? `${down.length} ${down.length === 1 ? 'Problem' : 'Probleme'}` : 'Alles in Ordnung'}</b>` +
-    `<span class="muted">${on.length - down.length - never.length - wait.length} von ${on.length} Checks in Ordnung${wait.length ? ` · ${wait.length} noch ohne Ergebnis` : ''}${all.length - on.length ? ` · ${all.length - on.length} pausiert` : ''}` +
+  let h = `<div class="mbanner ${down.length ? 'bad' : 'ok'}"><span class="dot ${down.length ? 'offline' : 'online'}"></span><b>${down.length ? `${down.length} ${down.length === 1 ? 'Problem' : 'Probleme'}` : acked.length ? 'Nichts Offenes' : 'Alles in Ordnung'}</b>` +
+    `<span class="muted">${on.length - down.length - acked.length - never.length - wait.length} von ${on.length} Checks in Ordnung${acked.length ? ` · ${acked.length} quittiert` : ''}${wait.length ? ` · ${wait.length} noch ohne Ergebnis` : ''}${all.length - on.length ? ` · ${all.length - on.length} pausiert` : ''}` +
     ` · ${ui.MON.notify ? `${ui.MON.notify} ${ui.MON.notify === 1 ? 'Benachrichtigungsziel' : 'Benachrichtigungsziele'}` : 'keine Benachrichtigung'}</span></div>` +
     (never.length ? `<div class="hint" style="margin:8px 0 0;display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span><b>${never.length} ${never.length === 1 ? 'Check war' : 'Checks waren'} noch nie erreichbar.</b> Das ist meist ein falsches Ziel oder ein Dienst, den es dort nicht gibt – kein Ausfall, deshalb auch keine Meldung.</span>` +
       `<button class="btn sm" data-act="delNever">Diese ${never.length} entfernen</button></div>` : '');
   if (down.filter(f).length) h += `<h3 class="faint">Was ist los</h3><div class="box mprob">` + down.filter(f).sort((a, b) => (a.since || 0) - (b.since || 0)).map(c =>
     `<div class="mrow" data-act="${c.device_id ? 'show' : 'editCheck'}" data-id="${c.device_id || c.id}"><span class="dot offline"></span><span class="mname"><b>${esc(c.device || c.name)}</b>` +
     `${c.device ? ` <span class="muted">${esc(c.name)}</span>` : ''}<br><span class="faint" style="font-size:12px">${esc(c.last_error || 'ausgefallen')}</span></span>` +
-    `<span class="mms" style="width:auto;color:#ffb4ae">seit ${ago(c.since)}</span></div>`).join('') + '</div>';
+    `<span class="mms" style="width:auto;color:#ffb4ae">seit ${ago(c.since)}</span>${ro() ? '' : `<button class="btn sm" data-act="ackCheck" data-id="${c.id}">Quittieren …</button>`}</div>`).join('') + '</div>';
+  if (acked.filter(f).length) h += `<h3 class="faint">Quittiert <span class="muted" style="font-weight:400;text-transform:none;letter-spacing:0">· ausgefallen, aber zur Kenntnis genommen</span></h3><div class="box mprob macked">` + acked.filter(f).sort((a, b) => (a.since || 0) - (b.since || 0)).map(c =>
+    `<div class="mrow" data-act="${c.device_id ? 'show' : 'editCheck'}" data-id="${c.device_id || c.id}"><span class="dot ackd"></span><span class="mname"><b>${esc(c.device || c.name)}</b>` +
+    `${c.device ? ` <span class="muted">${esc(c.name)}</span>` : ''}<br><span class="faint" style="font-size:12px">${c.ack_note ? '„' + esc(c.ack_note) + '“ · ' : ''}quittiert${c.ack_by ? ' von ' + esc(c.ack_by) : ''} ${ago(c.ack_at)}${c.ack_until ? ', gilt bis ' + stamp(c.ack_until) : ', bis der Check wieder läuft'}</span></span>` +
+    `<span class="mms" style="width:auto">aus seit ${ago(c.since)}</span>${ro() ? '' : `<button class="btn sm" data-act="unackCheck" data-id="${c.id}">Zurücknehmen</button>`}</div>`).join('') + '</div>';
   h += '<h3 class="faint">Bereiche</h3><div class="cards">';
   for (const [key, name] of Object.entries(ui.MON.areas)) {
     const cs = all.filter(c => c.area === key), act = cs.filter(c => c.enabled && !isNever(c)), bad = act.filter(isProblem).length, known = act.filter(c => c.status !== 'unknown').length;
@@ -108,4 +112,11 @@ async function syslogPanel(id) {
   $('#syslogf').addEventListener('submit', e => { e.preventDefault(); sysQ.q = e.target.elements.q.value; sysQ.sev = +e.target.elements.sev.value; syslogPanel(); });
 }
 try { ui.monWeek = localStorage.getItem('homeatlas.monweek') === '1'; } catch (e) { ui.monWeek = false; }
-export {syslogPanel};
+function ackForm(id) {
+  const c = (ui.MON ? ui.MON.checks : S.checks).find(x => x.id === id); if (!c || ro()) return;
+  openForm('Ausfall quittieren', [['note', 'Notiz (freiwillig)', 'text', 'z. B. bekannt, Ersatzteil bestellt'],
+    ['hours', 'Gilt', 'select', [['0', 'bis der Check wieder läuft'], ['24', 'für 24 Stunden'], ['168', 'für 7 Tage']]]], {hours: '0'},
+  async v => { await api('POST', `/api/monitor/checks/${id}/ack`, {note: v.note, hours: +v.hours}); await load(true); hook.closePanel(); if (ui.view === 'monitor') hook.renderMonitor(); else if (ui.view === 'insights') hook.renderInsights(true); else if (c.device_id && dev(c.device_id)) hook.showDevice(c.device_id); });
+  $('form', panel).insertAdjacentHTML('afterbegin', `<p style="margin-top:0"><b>${esc(c.device || (dev(c.device_id) || {}).name || c.name)}</b> <span class="muted">${esc(c.name)}</span></p><p class="muted" style="font-size:12.5px">Der Ausfall bleibt sichtbar, zählt aber nicht mehr als offen: nicht im Zähler am Menü, nicht in der Geräteliste, nicht im Lagebild. Läuft der Check wieder und fällt später erneut aus, gilt das als neuer Ausfall.</p>`);
+}
+export {ackForm, syslogPanel};

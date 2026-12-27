@@ -135,7 +135,10 @@ class Ui:
         if self.page.evaluate("document.querySelector('#side').getBoundingClientRect().right <= 1"):
             self.page.click("#burger")                         # schmale Fenster: Menü erst öffnen
             self.page.wait_for_function("document.querySelector('#side').getBoundingClientRect().left >= 0")
-        self.page.click(f'#side button[data-view="{view}"]')
+        lead = {"tasks": "insights", "finds": "devices", "backups": "patch", "ipam": "nets", "integ": "system"}.get(view)
+        self.page.click(f'#side button[data-view="{lead or view}"]')
+        if lead:                                              # Unterseite: ihr Reiter steht über der Seite, nicht im Menü
+            self.page.click(f'#subtabs button[data-subview="{view}"]')
         self.page.wait_for_function("v => HA.st.view === v", arg=view)
         self.page.wait_for_timeout(350)
         return self.page

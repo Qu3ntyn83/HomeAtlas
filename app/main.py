@@ -13,14 +13,14 @@ from fastapi import Body, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from . import auth, backup, connectors, db, importer, ipam, monitor, notify, scanner, types, updates, insights, audit, vault, services, reports, tasks, mcp, sources, protect, control, metrics, alarm, jobs, syslog, devlist
+from . import auth, backup, connectors, db, importer, ipam, monitor, notify, scanner, types, updates, insights, audit, vault, services, reports, tasks, mcp, sources, protect, control, metrics, alarm, jobs, syslog, devlist, lagebild
 
 STATIC = Path(__file__).parent / "static"
 ICON_CACHE = db.DATA / "icons"
 ICON_SOURCES = ["https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/{}.svg",
                 "https://raw.githubusercontent.com/homarr-labs/dashboard-icons/main/svg/{}.svg"]
 _icon_miss = {}
-VERSION = "0.52.2"
+VERSION = "0.53.0"
 
 
 def _build_id():
@@ -74,6 +74,7 @@ app.include_router(alarm.router)
 app.include_router(jobs.router)
 app.include_router(syslog.router)
 app.include_router(devlist.router)
+app.include_router(lagebild.router)
 app.include_router(tasks.router)
 app.include_router(mcp.router)
 app.include_router(protect.router)

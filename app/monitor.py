@@ -64,6 +64,9 @@ def https_url(host, port):
 def init():
     with db.conn() as c:
         c.executescript(SCHEMA)
+        if 'ack_at' not in [r[1] for r in c.execute("PRAGMA table_info(checks)")]:      # Ausfall zur Kenntnis genommen
+            for col in ("ack_at REAL", "ack_until REAL", "ack_note TEXT", "ack_by TEXT"):
+                c.execute("ALTER TABLE checks ADD COLUMN " + col)
         # Alte automatische TCP-Checks auf TLS-Ports auf HTTPS umstellen (Verlauf bleibt an der Check-ID)
         ports = ",".join(str(p) for p in sorted(TLS_PORTS))
         c.execute(f"""UPDATE checks SET kind='http',
@@ -199,6 +202,8 @@ def record(c, ok, ms, err):
             db.x("UPDATE devices SET status='online', last_seen=? WHERE id=?", (now, c["device_id"]))
         elif status == "down":
             db.x("UPDATE devices SET status='offline' WHERE id=?", (c["device_id"],))
+    if ok and c.get("ack_at"):                               # läuft wieder: die Quittung ist erledigt, ein neuer Ausfall gilt als neu
+        db.x("UPDATE checks SET ack_at=NULL, ack_until=NULL, ack_note=NULL, ack_by=NULL WHERE id=?", (c["id"],))
     if event:
         text = f"{label(c)} – {'wieder erreichbar' if event == 'up' else 'ausgefallen' + (': ' + err if err else '')}"
         db.x("INSERT INTO check_events(ts,check_id,device_id,kind,text) VALUES(?,?,?,?,?)",
@@ -301,9 +306,19 @@ def generate(groups):
 
 
 # ------------------------------------------------------------------ API
+def is_acked(c, now=None):
+    """Quittiert: der Ausfall ist zur Kenntnis genommen und zählt nicht als offen, bis der Check wieder läuft oder die Frist endet."""
+    return bool(c.get("ack_at")) and c.get("status") == "down" and (not c.get("ack_until") or c["ack_until"] > (now or db.now()))
+
+
 def light():
     """Schlanke Liste für den allgemeinen Zustand (Gerätepanel, Zähler im Reiter)."""
-    return db.q("SELECT id, device_id, name, kind, target, port, status, enabled, since, last_error, last_ms, interval_s, ever_up FROM checks")
+    now = db.now()
+    rows = db.q("SELECT id, device_id, name, kind, target, port, status, enabled, since, last_error, last_ms, interval_s, ever_up, "
+                "ack_at, ack_until, ack_note, ack_by FROM checks")
+    for c in rows:
+        c["ack"] = is_acked(c, now)
+    return rows
 
 
 @router.get("/overview")
@@ -322,6 +337,7 @@ def overview():
                 a[1] += r["ok_n"] + r["fail_n"]
     checks = []
     for c in db.q("SELECT * FROM checks ORDER BY id"):
+        c["ack"] = is_acked(c, now)
         d = devs.get(c["device_id"])
         pct = lambda s: round(100 * s[c["id"]][0] / s[c["id"]][1], 2) if s.get(c["id"], [0, 0])[1] else None   # noqa: E731
         checks.append({**c, "device": d["name"] if d else None, "area": area_of(d, c["kind"]),
@@ -411,6 +427,33 @@ def drop(where, params):
 @router.delete("/checks/{cid}")
 def remove(cid: int):
     drop("id=?", (cid,))
+    return {"ok": True}
+
+
+@router.post("/checks/{cid}/ack")
+def ack(cid: int, data: dict = Body(default={})):
+    """Einen Ausfall zur Kenntnis nehmen. {note?, hours?}: ohne hours gilt es, bis der Check wieder läuft."""
+    c = db.one("SELECT * FROM checks WHERE id=?", (cid,))
+    if not c:
+        raise HTTPException(404, "Check nicht gefunden")
+    if c["status"] != "down":
+        raise HTTPException(409, "Der Check ist nicht ausgefallen – es gibt nichts zu quittieren.")
+    try:
+        hours = float(data.get("hours") or 0)
+    except (TypeError, ValueError):
+        raise HTTPException(400, "hours muss eine Zahl sein") from None
+    if hours < 0 or hours > 24 * 90:
+        raise HTTPException(400, "hours: 0 bis 2160")
+    from . import audit
+    now = db.now()
+    db.x("UPDATE checks SET ack_at=?, ack_until=?, ack_note=?, ack_by=? WHERE id=?",
+         (now, now + hours * 3600 if hours else None, str(data.get("note") or "").strip()[:200] or None, audit.ACTOR.get() or None, cid))
+    return {"ok": True}
+
+
+@router.delete("/checks/{cid}/ack")
+def unack(cid: int):
+    db.x("UPDATE checks SET ack_at=NULL, ack_until=NULL, ack_note=NULL, ack_by=NULL WHERE id=?", (cid,))
     return {"ok": True}
 
 

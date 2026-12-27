@@ -96,3 +96,25 @@ class AlarmTests(unittest.TestCase):
         self.assertIn("log:Kernel: Speichermangel", [k for k, _, _ in reports.problems(r, db.now())])
         self.assertEqual([k for k, _, _ in reports.problems(r, db.now() + 90000) if k != "stale"], [])
 
+    def test_acknowledged_check_is_not_open_until_it_recovers(self):
+        from fastapi import HTTPException
+
+        from app import devlist
+        db.x("INSERT INTO checks(device_id,name,kind,target,status,enabled,ever_up,fails) VALUES(?,?,?,?,?,?,?,?)", (self.vm, "HTTP", "http", "http://x", "up", 1, 1, 0))
+        c = db.one("SELECT * FROM checks")
+        with self.assertRaises(HTTPException):
+            monitor.ack(c["id"], {})                           # läuft: nichts zu quittieren
+        db.x("UPDATE checks SET status='down', since=? WHERE id=?", (db.now(), c["id"]))
+        row = lambda: next(r for r in devlist.overview()["rows"] if r["id"] == self.vm)   # noqa: E731
+        self.assertEqual((row()["level"], row()["down"]), ("bad", ["HTTP"]))
+        monitor.ack(c["id"], {"note": "  warte auf Image ", "hours": 24})
+        light = next(x for x in monitor.light() if x["id"] == c["id"])
+        self.assertEqual((light["ack"], light["ack_note"]), (True, "warte auf Image"))
+        self.assertEqual((row()["level"], row()["down"]), ("ok", []))
+        db.x("UPDATE checks SET ack_until=? WHERE id=?", (db.now() - 5, c["id"]))          # Frist vorbei: wieder offen
+        self.assertFalse(next(x for x in monitor.light() if x["id"] == c["id"])["ack"])
+        monitor.ack(c["id"], {})
+        monitor.record(db.one("SELECT * FROM checks"), True, 12.0, None)                    # läuft wieder: Quittung erledigt
+        self.assertIsNone(db.one("SELECT ack_at FROM checks")["ack_at"])
+        monitor.unack(c["id"])
+

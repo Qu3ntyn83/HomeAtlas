@@ -430,7 +430,7 @@ function renderTopo() {
   const tops = S.devices.filter(d => !d.parent_id && !PASSIVE.has(d.type));
   if (!tops.length) {
     main.className = '';
-    main.innerHTML = `<div class="page"><div class="hint"><b>Noch keine Geräte.</b><br>Lege unter <b>Netzwerke</b> ein Netz an und starte einen Scan, ` +
+    main.innerHTML = `<div class="page"><div class="hint"><b>Noch keine Geräte.</b><br>Lege unter <b>Netz</b> ein Netz an und starte einen Scan, ` +
       `füge Geräte von Hand hinzu oder importiere unter <b>System</b> eine <span class="mono">inventory.yaml</span> ` +
       `(Format von homelab-diagram).<div class="acts"><button class="btn pri" data-act="newDevice">+ Gerät</button></div></div></div>`;
     return;

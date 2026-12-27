@@ -65,10 +65,11 @@ def overview():
     now = db.now()
     patch = {r["id"]: r for r in reports.patchstate()["rows"]}
     checks = {}
-    for c in db.q("SELECT device_id, status, name FROM checks WHERE enabled=1 AND device_id IS NOT NULL"):
+    from . import monitor
+    for c in db.q("SELECT device_id, status, name, ack_at, ack_until FROM checks WHERE enabled=1 AND device_id IS NOT NULL"):
         e = checks.setdefault(c["device_id"], {"total": 0, "down": []})
         e["total"] += 1
-        if c["status"] == "down":
+        if c["status"] == "down" and not monitor.is_acked(c, now):
             e["down"].append(c["name"])
     devs = db.q("SELECT id, parent_id, type, status, meta, guest FROM devices WHERE coalesce(guest,0)=0")
     by_id = {d["id"]: d for d in devs}
