@@ -46,6 +46,41 @@ class PortStatTests(unittest.TestCase):
         self.assertTrue(hasattr(connectors, "port_stats"))
 
 
+class WifiPortTests(unittest.TestCase):
+    """WLAN-Schnittstellen (UniFi: wifi1ap4) zählen im Normalbetrieb Sendefehler. Bewertet wird die Quote, nicht die Zahl."""
+
+    def wifi(self):
+        return snmp.build_ifaces({"name": {"1": "eth0", "2": "wifi1ap4", "3": "ath0", "4": "wlan0"}, "type": {"1": "6", "2": "6", "3": "6", "4": "6"}, "alias": {"3": "Gast 2.4"},
+                                  "oper": {"1": "1", "2": "1", "3": "1", "4": "1"}})
+
+    def test_wireless_is_recognised_by_name(self):
+        self.assertEqual([(i["name"], bool(i.get("wifi"))) for i in self.wifi()], [("eth0", False), ("wifi1ap4", True), ("ath0", True), ("wlan0", True)])
+
+    def test_rate_instead_of_count(self):
+        s1 = {"ts": 1000, "ports": {str(n): {"in": 0, "out": 0, "err": 0, "ein": 0, "eout": 0, "pin": 0, "pout": 0, "up": True} for n in (1, 2, 3, 4)}}
+        # wifi1ap4: 297 Sendefehler auf 60.000 Pakete (0,5 %) → kein Problem. ath0: 400 auf 10.000 (3,8 %) → Problem.
+        # wlan0: 300 Fehler, aber nur 200 Pakete → zu wenig Verkehr für eine Aussage. eth0: Kabel, 150 Fehler → Problem wie bisher.
+        w = {"ein": {"1": "150"}, "eout": {"2": "297", "3": "400", "4": "300"},
+             "pin": {"2": "90000", "3": "50000", "4": "100"}, "pout": {"2": "60000", "3": "10000", "4": "200"}}
+        i, s2, p, _ = snmp.port_stats(w, self.wifi(), s1, 1900)
+        self.assertEqual([k for k, _, _ in p], ["port:err:eth0", "port:err:ath0"])
+        self.assertEqual((i[1]["err"], i[1]["err_pct"], i[2]["err_pct"], "err_pct" in i[3], "err_pct" in i[0]), (297, 0.5, 3.8, False, False))
+        self.assertIn("Port ath0 (Gast 2.4): 3,8 % Übertragungsfehler seit dem letzten Abgleich (400 von 10.400 gesendeten Paketen)", p[1][2])
+        self.assertEqual((s2["ports"]["2"]["eout"], s2["ports"]["2"]["pout"]), (297, 60000))
+
+    def test_threshold_off_no_counters_and_old_state(self):
+        s1 = {"ts": 1000, "ports": {"2": {"in": 0, "out": 0, "err": 0, "ein": 0, "eout": 0, "pin": 0, "pout": 0, "up": True}}}
+        w = {"eout": {"2": "5000"}, "pout": {"2": "10000"}}
+        one = lambda: [x for x in self.wifi() if x["name"] == "wifi1ap4"]                               # noqa: E731
+        self.assertEqual(len(snmp.port_stats(w, one(), s1, 1900)[2]), 1)
+        self.assertEqual(snmp.port_stats(w, one(), s1, 1900, th={"port_err_wifi": 0})[2], [])            # Prüfung abgeschaltet
+        self.assertEqual(snmp.port_stats({"eout": {"2": "5000"}}, one(), s1, 1900)[2], [])               # Gerät liefert keine Paketzähler
+        old = {"ts": 1000, "ports": {"2": {"in": 0, "out": 0, "err": 0, "up": True}}}                    # Zählerstand von vor dem Update
+        self.assertEqual(snmp.port_stats(w, one(), old, 1900)[2], [])
+        self.assertEqual(snmp.port_stats({"ein": {"2": "9000"}, "pin": {"2": "1000"}}, one(), s1, 1900)[2][0][2],
+                         "Port wifi1ap4: 90,0 % Übertragungsfehler seit dem letzten Abgleich (9.000 von 10.000 empfangenen Paketen)")
+
+
 class SnmpSyncTests(unittest.TestCase):
     def test_full_sync_twice_writes_rates_history_and_alert(self):
         import tempfile
@@ -93,3 +128,48 @@ class SnmpSyncTests(unittest.TestCase):
             row = [r for r in reports.patchstate()["rows"] if r["id"] == sw][0]
             self.assertEqual((row["level"], row["problems"][0]["key"]), ("bad", "port:down:Gi1"))
             self.assertTrue([t for t in tasks.derived() if t["key"].startswith(f"port:{sw}:")])
+
+
+class WifiSyncTests(unittest.TestCase):
+    def test_packet_counters_only_for_wireless_with_32bit_fallback(self):
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+
+        from app import db, monitor
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        for key, value in (("DATA", Path(tmp.name)), ("DB", Path(tmp.name) / "test.db")):
+            p = patch.object(db, key, value)
+            p.start()
+            self.addCleanup(p.stop)
+        db.init()
+        monitor.init()
+        state = {"t": 1_800_000_000, "names": {"1": "eth0"}, "eout": 0, "pout": 0}
+        asked, sent = [], []
+
+        def walk(host, com, oid):
+            asked.append(oid)
+            return {"1.3.6.1.2.1.1": {"5.0": "AP-Keller", "1.0": "UAP"}, "1.3.6.1.2.1.31.1.1.1.1": state["names"],
+                    "1.3.6.1.2.1.2.2.1.3": {k: "6" for k in state["names"]}, "1.3.6.1.2.1.2.2.1.8": {k: "1" for k in state["names"]},
+                    "1.3.6.1.2.1.2.2.1.20": {"2": str(state["eout"])}, "1.3.6.1.2.1.2.2.1.17": {"2": str(state["pout"])}}.get(oid, {})
+
+        def run(dev_ip):
+            integ = db.one("SELECT * FROM integrations WHERE id=?", (db.insert("integrations", {"kind": "snmp", "name": dev_ip,
+                           "config": {"host": dev_ip, "community": "public"}, "enabled": 1}),))
+            return integ
+        with patch.object(snmp, "_walk", walk), patch.object(snmp.shutil, "which", lambda n: "/usr/bin/snmpwalk"), \
+                patch.object(db, "now", lambda: state["t"]), patch.object(monitor, "queue", lambda text, area="other", event="down": sent.append(text)):
+            snmp.sync_snmp(run("192.168.1.2"))                                   # Switch ohne WLAN: keine Paketzähler abfragen
+            self.assertFalse([o for o in asked if o in sum(snmp.PKT_OIDS.values(), ())])
+            state["names"] = {"1": "eth0", "2": "wifi1ap4"}
+            ap = run("192.168.1.3")
+            snmp.sync_snmp(ap)
+            self.assertIn("1.3.6.1.2.1.31.1.1.1.11", asked)                      # erst 64 Bit ...
+            self.assertIn("1.3.6.1.2.1.2.2.1.17", asked)                         # ... dann 32 Bit, weil die 64-Bit-Tabelle leer war
+            state.update(t=state["t"] + 900, eout=297, pout=60_000)              # 0,5 %: Normalbetrieb
+            self.assertNotIn("auffällig", snmp.sync_snmp(ap))
+            state.update(t=state["t"] + 900, eout=297 + 900, pout=60_000 + 9_100)   # 9 %: Funkproblem
+            self.assertIn("1 auffällig", snmp.sync_snmp(ap))
+            self.assertEqual(len(sent), 1)
+            self.assertIn("Port wifi1ap4: 9,0 % Übertragungsfehler seit dem letzten Abgleich (900 von 10.000 gesendeten Paketen)", sent[0])
