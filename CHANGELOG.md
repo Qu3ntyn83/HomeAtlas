@@ -1,0 +1,57 @@
+# Änderungen
+
+Die laufende Version steht auf der Anmeldeseite und unter *System*.
+
+## 0.53 – 27.12.2026
+
+- Übersicht „Was braucht mich gerade?“: Dringendes und Aufschiebbares getrennt
+- Menü mit neun Einträgen, zusammengehörige Seiten als Reiter
+- Graphen mit Achse, Schwellwerten, Zoom und Vergleich mit einem zweiten Gerät
+- Ausgefallene Checks quittieren, mit Notiz und Frist
+- SNMP: WLAN-Schnittstellen nach Fehlerquote bewertet statt nach Fehlerzahl
+
+## 0.51 bis 0.52 – 26.12.2026
+
+- Geräteliste mit Zustand, Tags, eigenen Bereichen und Sammelaktionen
+- Gäste: fremde Geräte dauerhaft ausblenden
+- Backrest-Abfrage repariert (0.52.1)
+
+## 0.42 bis 0.50 – 23. und 24.12.2026
+
+- Linux-Melder im Minutentakt, dazu Hardware-Zustand (SMART, ZFS, RAID) und Inventar
+- Verlauf je Gerät als Graph, Schwellwerte allgemein und je Gerät
+- Alarmlogik: Wartung, Quittieren, Bestätigung vor dem Alarm
+- Updates per Klick: Linux über den Melder, Container über Dockhand
+- Switchports per SNMP: Durchsatz, Fehler, Auslastung, PoE, Link-Verlust
+- Prozesse und Logmuster im Linux-Melder, Syslog-Empfang für Geräte ohne Melder
+- OPNsense: Patch-Stand im Versionsvergleich (0.50.1)
+
+## 0.30 bis 0.41 – 22. und 23.12.2026
+
+- Topologie: Verbindungen zwischen denselben Karten bündeln
+- Zugangsdaten verschlüsselt, API-Schlüssel, Protokoll
+- Dienste aus Pi-hole, Caddy, Cloudflare und Docker, Zertifikatsablauf
+- Patchstand mit Melder-Skripten für Linux und Windows, endoflife.date, Container-Images und QNAP-Firmware
+- Aufgaben und Lage nach Bereich, wählbare Startseite
+- MCP-Server, Home-Assistant-Integration für HACS
+- Schreiben mit Freigabe: Pi-hole, Cloudflare, Assistent „Dienst veröffentlichen“
+- Steuern mit Freigabe: Container, VMs und LXC starten, stoppen, neu starten
+- Backup-Stand aus Proxmox Backup Server und Backrest
+- Anmeldung über ein Login-Portal (Authentik Forward-Auth)
+
+## 0.29 – 26.11.2026 (Tag `1.0`)
+
+- Firmware- und Update-Stände der Hardware
+
+## 0.25 bis 0.28 – 21. bis 25.11.2026
+
+- Umbenennung von LabVis in HomeAtlas, neues Logo
+- Etagen für Räume, Geräte in verschachtelten Bereichen und an Bridges
+- Automatische Sicherungen
+- UniFi-Anbindung, Benachrichtigungsziele mit Ruhezeiten, Patchpanel-Ports, „Nicht mehr gesehen“
+
+## 0.15 bis 0.24 – 15. bis 21.11.2026
+
+- Anbindungen für QNAP, Synology, IPMI/Redfish und Docker
+- IPAM und DNS mit direkter Anbindung an die OPNsense
+- Eigene Gerätetypen und Icons, Smarthome-Verbindungsarten, Internetzugang

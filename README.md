@@ -3,26 +3,28 @@
 # HomeAtlas
 
 Interaktive Homelab-Dokumentation in **einem Docker-Container**: Topologie, Racks, Netzwerke, IPAM und DNS, Internetzugang,
-Smarthome-Vernetzung und Überwachung – gefüllt von einem Netzwerk-Scan und von Anbindungen an Proxmox, Docker, OPNsense,
-Home Assistant, NAS und IPMI.
+Smarthome-Vernetzung, Überwachung, Patchstand und Backups – gefüllt von einem Netzwerk-Scan und von Anbindungen an Proxmox, Docker,
+OPNsense, Home Assistant, NAS und IPMI.
 
 Projektseite: [HomeAtlas auf powerscripting.de](https://powerscripting.de/projekte/homeatlas.html). Die Einrichtung Schritt für Schritt steht im [Guide](https://powerscripting.de/guides/homeatlas.html).
 
-![Topologie: Geräte als Karten, Kabel nach Geschwindigkeit und VLAN gefärbt](docs/screenshots/topologie.png)
+![Übersicht „Was braucht mich gerade?“ mit einem Ausfall und aufschiebbaren Punkten](docs/screenshots/lagebild.png)
 
-| Überwachung | Racks |
+| Topologie | Patchstand |
 |---|---|
-| ![Überwachung mit Bereichen, Verlauf und einem Ausfall](docs/screenshots/ueberwachung.png) | ![Rack-Ansicht mit Geräten, Patchpanel, Rackboden und Blende](docs/screenshots/racks.png) |
+| ![Geräte als Karten, Kabel nach Geschwindigkeit und VLAN gefärbt](docs/screenshots/topologie.png) | ![Offene Updates, Neustarts und Plattenbelegung je Rechner](docs/screenshots/patchstand.png) |
+| **Überwachung** | **Racks** |
+| ![Überwachung mit Bereichen, Verlauf und einem Ausfall](docs/screenshots/ueberwachung.png) | ![Rack-Ansicht mit Geräten, Patchpanel, Kabelführung und Blende](docs/screenshots/racks.png) |
 | **Netzwerke** | **Gerätedetails** |
-| ![Netzwerke und IP-Übersicht](docs/screenshots/netzwerke.png) | ![Seitenleiste mit den Details eines Geräts](docs/screenshots/geraet.png) |
+| ![Netzwerke und VLANs mit Adressraster](docs/screenshots/netzwerke.png) | ![Seitenleiste mit Zustand und Details eines Geräts](docs/screenshots/geraet.png) |
 
 <p align="center">
-  <img src="docs/screenshots/handy-menue.png" alt="Menü auf dem Handy" width="260">
+  <img src="docs/screenshots/handy-lagebild.png" alt="Übersicht auf dem Handy" width="260">
   &nbsp;&nbsp;
   <img src="docs/screenshots/handy-ueberwachung.png" alt="Überwachung auf dem Handy" width="260">
 </p>
 
-<sub>Die Bilder zeigen Beispieldaten aus dem homelab-diagram-Projekt.</sub>
+<sub>Die Bilder zeigen eine Testinstanz mit erfundenen Daten (Version 0.53).</sub>
 
 ## Funktionen auf einen Blick
 
@@ -36,13 +38,16 @@ Projektseite: [HomeAtlas auf powerscripting.de](https://powerscripting.de/projek
 | **IPAM & DNS** | Adresskarte je Netz, Konflikte, nächste freie Adresse, DNS-Abgleich; DNS-Einträge und DHCP-Reservierungen direkt in der OPNsense anlegen |
 | **Internetzugang** | Anbieter, Zugang, Bandbreite, IP-Art je Leitung; Zustand, Latenz und WAN-Adresse live aus der OPNsense |
 | **Überwachung** | Checks aus der Dokumentation erzeugen, Übersicht nach Overlook-Vorbild, Benachrichtigung an ntfy, Gotify, Telegram, Discord, Slack, Webhook, E-Mail mit Ruhezeiten, Gatus-Export |
-| **Updates** | Firmware- und Update-Stände aus UniFi, OPNsense, Proxmox, Synology und Home Assistant, Hinweis am Gerät und per Benachrichtigung, Versionen überspringen |
+| **Updates** | Firmware- und Update-Stände aus UniFi, OPNsense, Proxmox, Synology, QNAP und Home Assistant, neuere Container-Images, Hinweis am Gerät und per Benachrichtigung, Versionen überspringen |
+| **Patchstand** | Melder für Linux und Windows: offene Updates, Neustart, Platten, SMART, ZFS und RAID, Verlauf als Graph; Updates auf Wunsch per Klick |
+| **Dienste** | Namen aus Pi-hole, OPNsense, Caddy und Cloudflare, bekannte Docker-Anwendungen automatisch, Zertifikatsablauf |
+| **Backups** | Stand aus Proxmox Backup Server und Backrest |
 | **Scan** | nmap mit Port-, Web- und SNMP-Erkennung, MACs anderer VLANs über die ARP-Tabelle der Firewall, Aufräumen „Nicht mehr gesehen“ |
-| **Anbindungen** | Proxmox, Docker (lokal oder per Proxy), SNMP/LLDP, OPNsense, UniFi, Home Assistant, QNAP, Synology, IPMI/Redfish |
+| **Anbindungen** | Proxmox, Docker (lokal oder per Proxy), SNMP/LLDP, OPNsense, UniFi, Home Assistant, QNAP, Synology, IPMI/Redfish, Proxmox Backup Server, Backrest, Dockhand, Pi-hole, Caddy, Cloudflare; dazu MCP-Server und Home-Assistant-Integration |
 | **Übersicht** | „Was braucht mich gerade?“: Dringendes und Aufschiebbares getrennt, Hochrechnung für volle Platten, Quittieren direkt aus der Liste |
 | **Oberfläche** | einklappbares Menü mit neun Einträgen, Unterseiten als Reiter, eigene Links, Suchfelder in allen Auswahllisten, Handy-tauglich, Benutzer mit Lese-/Schreib-/Admin-Recht |
 
-Die vollständige Liste steht in **[FEATURES.md](FEATURES.md)**.
+Die vollständige Liste steht in **[FEATURES.md](FEATURES.md)**, Änderungen je Version im [CHANGELOG](CHANGELOG.md).
 
 ## Start
 
@@ -252,8 +257,8 @@ HomeAtlas meldet unter „Auffällig“:
 
 ```
 {
-	admin 192.168.178.40:2019 {
-		origins 192.168.178.40:2019
+	admin 192.168.1.10:2019 {
+		origins 192.168.1.10:2019
 	}
 }
 ```
@@ -414,9 +419,12 @@ Für eine vollständige Sicherung genügt auch eine Kopie von `./data` bei gesto
 
 ## Sicherheit und Grenzen
 
-- Zugangsdaten der Anbindungen liegen unverschlüsselt in `data/homeatlas.db` und im Export – beides entsprechend schützen.
+- Zugangsdaten der Anbindungen liegen verschlüsselt in `data/homeatlas.db`. Der Schlüssel steht in `data/secret.key` oder in `HOMEATLAS_SECRET_KEY`:
+  Wer das ganze Verzeichnis `data` hat, kann sie lesen. Ohne den Schlüssel sind sie nach einer Wiederherstellung neu einzutragen.
+- Der JSON-Export enthält die Zugangsdaten im Klartext und ist entsprechend zu schützen.
 - Für Zugriff von außen gehört ein Reverse Proxy mit TLS davor; das Sitzungs-Cookie wird dann nur noch über HTTPS gesendet.
-- Der eingebundene Docker-Socket entspricht Root-Rechten auf dem Host, auch schreibgeschützt; HomeAtlas sendet nur lesende Abfragen.
+- Der eingebundene Docker-Socket entspricht Root-Rechten auf dem Host, auch schreibgeschützt. HomeAtlas liest darüber
+  nur, solange in der Docker-Anbindung das Steuern nicht freigegeben ist.
 - Hochgeladene SVG-Icons werden bereinigt und mit strenger Content-Security-Policy ausgeliefert.
 - Getestet gegen nachgebaute Dienste und im Browser. **Nicht** an echten Geräten getestet: SNMP an realen Switches, OPNsense (inkl. IPAM,
   Gateways, Schreibzugriff), UniFi, QNAP, Synology, IPMI/Redfish, die Benachrichtigungsdienste außer Webhook und E-Mail und der Home-Assistant-Import mit echten Bridges. API-Pfade können je Version abweichen;
@@ -450,8 +458,13 @@ Ein Modul importiert nur aus Modulen, die vor ihm stehen. Braucht ein früheres 
 
 Tests: `pytest tests/` für den Server, `pytest tests_ui -c tests_ui/pytest.ini` für die Oberfläche im Browser (braucht `playwright install chromium`).
 
+## Mitarbeiten und Sicherheit
+
+Fehler und Wünsche gern als [Issue](https://github.com/Qu3ntyn83/HomeAtlas/issues), Hinweise zum Entwickeln in [CONTRIBUTING.md](CONTRIBUTING.md).
+Schwachstellen bitte wie in [SECURITY.md](SECURITY.md) beschrieben melden.
+
 ## Lizenz und Dank
 
-[MIT](LICENSE). Fremde Icons und Schriften mit ihren Lizenzen stehen in [THIRD_PARTY.md](THIRD_PARTY.md).
+[MIT](LICENSE) – Torsten Weise. Fremde Icons und Schriften mit ihren Lizenzen stehen in [THIRD_PARTY.md](THIRD_PARTY.md).
 
 Wenn dir das Projekt hilft: [Buy Me a Coffee](https://buymeacoffee.com/quentyn83)

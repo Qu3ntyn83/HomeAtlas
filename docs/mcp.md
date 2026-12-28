@@ -41,7 +41,7 @@ Die DNS-Werkzeuge brauchen zusätzlich den Schreib-Haken in der Pi-hole-Anbindun
 **Claude Code** spricht HTTP direkt:
 
 ```
-claude mcp add --transport http homeatlas http://192.168.178.40:8099/mcp --header "Authorization: Bearer ha_DEIN_SCHLUESSEL"
+claude mcp add --transport http homeatlas http://192.168.1.10:8099/mcp --header "Authorization: Bearer ha_DEIN_SCHLUESSEL"
 ```
 
 **Claude-Desktop-App** startet lokale Programme. Dafür gibt es eine kleine Brücke, die nur Python 3 braucht: `http://<homeatlas>:8099/static/mcp/homeatlas-mcp.py` herunterladen und in `claude_desktop_config.json` eintragen:
@@ -53,7 +53,7 @@ claude mcp add --transport http homeatlas http://192.168.178.40:8099/mcp --heade
       "command": "python3",
       "args": ["/pfad/zu/homeatlas-mcp.py"],
       "env": {
-        "HOMEATLAS_URL": "http://192.168.178.40:8099",
+        "HOMEATLAS_URL": "http://192.168.1.10:8099",
         "HOMEATLAS_TOKEN": "ha_DEIN_SCHLUESSEL"
       }
     }

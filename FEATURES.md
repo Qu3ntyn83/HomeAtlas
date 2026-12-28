@@ -2,10 +2,11 @@
 
 Vollständige Übersicht, was HomeAtlas kann. Einrichtung und Betrieb stehen in der [README](README.md).
 
-**Inhalt:** [Oberfläche](#oberfläche) · [Topologie](#topologie) · [Verbindungsarten](#verbindungsarten) · [Geräte](#geräte) ·
-[Gerätetypen & Icons](#gerätetypen--icons) · [Racks](#racks) · [Netzwerke & WLAN](#netzwerke--wlan) · [IPAM & DNS](#ipam--dns) ·
-[Internetzugang](#internetzugang) · [Überwachung](#überwachung) · [Scan & Funde](#scan--funde) · [Anbindungen](#anbindungen) ·
-[Benutzer & Rechte](#benutzer--rechte) · [Daten & Export](#daten--export) · [Technik](#technik) · [Noch nicht umgesetzt](#noch-nicht-umgesetzt)
+**Inhalt:** [Oberfläche](#oberfläche) · [Topologie](#topologie) · [Verbindungsarten](#verbindungsarten) · [Geräte](#geräte) · [Gerätetypen & Icons](#gerätetypen--icons) ·
+[Racks](#racks) · [Netzwerke & WLAN](#netzwerke--wlan) · [IPAM & DNS](#ipam--dns) · [Internetzugang](#internetzugang) · [Überwachung](#überwachung) ·
+[Updates](#updates) · [Scan & Funde](#scan--funde) · [Anbindungen](#anbindungen) · [Benutzer & Rechte](#benutzer--rechte) · [Daten & Export](#daten--export) ·
+[Dienste und Namen](#dienste-und-namen) · [Patchstand](#patchstand) · [Aufgaben und Lage](#aufgaben-und-lage) · [Schreiben und Zugriff von außen](#schreiben-und-zugriff-von-außen) · [Technik](#technik) ·
+[Noch nicht umgesetzt](#noch-nicht-umgesetzt)
 
 ---
 
@@ -30,9 +31,9 @@ Vollständige Übersicht, was HomeAtlas kann. Einrichtung und Betrieb stehen in 
 - **Größe von Hand:** Bereiche und Karten mit Inhalt am Griff unten rechts ziehen; die Breite bestimmt die Spaltenzahl; zweimal antippen = automatisch
 - **VLAN-Filter**, Gerätesuche springt zur Karte
 - **Ansicht Normal | Räume:** je Raum eine Karte, Verbindungen zwischen Räumen; Bereiche werden dort aufgelöst, auch verschachtelte – jedes Gerät steht in seinem Raum,
-- Bündeln: ab drei Verbindungen gleicher Art zwischen denselben zwei Karten (Bereich, Host, Raum) eine Linie mit Zähler statt vieler Einzellinien; Klick listet die einzelnen Verbindungen, ein gewähltes Gerät zeigt seine eigene Linie, abschaltbar
   ohne eigenen Raum gilt der des nächsten übergeordneten Geräts bzw. Bereichs. Geräte an einer Bridge oder einem Host mit anderem Raum (Lampe im
   Schlafzimmer an der Bridge im Keller) stehen einzeln in ihrem Raum, VMs ohne eigenen Raum bleiben im Host
+- **Bündeln:** ab drei Verbindungen gleicher Art zwischen denselben zwei Karten (Bereich, Host, Raum) eine Linie mit Zähler statt vieler Einzellinien; Klick listet die einzelnen Verbindungen, ein gewähltes Gerät zeigt seine eigene Linie, abschaltbar
 - **Etagen:** Räume lassen sich Etagen zuordnen (Raumkarte anklicken oder „Etagen“ in der Raumansicht). Etagen anlegen, umbenennen,
   sortieren (oberste zuerst) und löschen. Die Raumansicht ordnet die Räume in Bändern je Etage von oben nach unten an, oben lässt sich
   auf eine Etage filtern. Etage steht auch im Geräte-Panel; Etagen und Zuordnungen sind Teil von Export und Wiederherstellung
@@ -159,8 +160,8 @@ Daten aus der OPNsense (beim Abgleich der Anbindung), abgeglichen mit der Dokume
 
 | Anbindung | liest | schreibt |
 |---|---|---|
-| **Proxmox VE** | Nodes (CPU, RAM, Version), VMs und LXC mit IP; erkennt Token ohne Rechte | – |
-| **Docker** | Container mit Status, Image, Compose-Projekt, Ports – lokal über den Socket oder per Socket-Proxy | – |
+| **Proxmox VE** | Nodes (CPU, RAM, Version), VMs und LXC mit IP; erkennt Token ohne Rechte | VMs und LXC starten, stoppen, neu starten (mit Freigabe) |
+| **Docker** | Container mit Status, Image, Compose-Projekt, Ports – lokal über den Socket oder per Socket-Proxy | Container starten, stoppen, neu starten (mit Freigabe) |
 | **SNMP v2c** | Systemname, Ports mit Status, Geschwindigkeit, PVID; LLDP-Nachbarn → Kabel | – |
 | **OPNsense** | VLANs und Subnetze, DNS (Unbound/Dnsmasq), DHCP (Kea/Dnsmasq/ISC), ARP, Gateways, WAN-Adressen | DNS-Einträge, DHCP-Reservierungen (mit Freigabe) |
 | **Home Assistant** | Geräte ausgewählter Integrationen mit Raum, Typ, Hersteller, Modell, Status, Vernetzung; MAC-Zuordnung über Netzwerk-Tracker | – |
@@ -168,6 +169,11 @@ Daten aus der OPNsense (beim Abgleich der Anbindung), abgeglichen mit der Dokume
 | **Synology DSM** | Modell, DSM-Version, Netzwerkkarten, CPU, RAM, Platten, Volumes mit RAID-Typ | – |
 | **IPMI / Redfish** | Mainboard, BIOS/BMC-Version, Zustand, Temperaturen, Lüfter, Leistung, Netzteile; BMC-Adresse am Server | – |
 | **UniFi Network** | Gateway, Switches, APs mit Modell, Firmware, Status und Uplinks (Kabel mit Ports, Mesh per WLAN); Clients → vorhandenen Geräten zugeordnet (MAC/IP) mit Kabel zum Switch-Port bzw. WLAN mit SSID zum AP; SSIDs; auf Wunsch unbekannte Clients anlegen | – |
+| **Proxmox Backup Server**, **Backrest** | Stand der Sicherungen | – |
+| **Dockhand** | Container, für die ein neues Abbild bereitsteht | Update anstoßen (mit Freigabe) |
+| **Pi-hole v6** | lokale DNS-Einträge, CNAMEs | A- und CNAME-Einträge (mit Freigabe) |
+| **Caddy** | Routen über die Admin-API | – |
+| **Cloudflare DNS** | öffentliche A-, AAAA- und CNAME-Einträge | DNS-Einträge (mit Freigabe) |
 
 - Beim Anlegen ein dokumentiertes Gerät oder einen Fund auswählen; passende Treffer markiert
 - Abgleich im festen Takt (unter *System*, Standard 15 Minuten) und „Synchronisieren“ von Hand; verständliche Fehlermeldungen (Port zu, TLS, Rechte, 2FA …)
@@ -191,23 +197,10 @@ Daten aus der OPNsense (beim Abgleich der Anbindung), abgeglichen mit der Dokume
 - **Import** einer `inventory.yaml` aus homelab-diagram
 - CSV-Export der Adress-Tabelle, SVG-Export der Topologie, Gatus-YAML der Checks
 
-## Technik
-
-- Ein Docker-Container: Python 3.12, FastAPI, SQLite (WAL), Oberfläche in reinem JavaScript ohne Build-Schritt
-- Die Oberfläche fragt alle 15 Sekunden mit einem Fingerabdruck nach und zeichnet nur neu, wenn sich etwas geändert hat
-- nmap und net-snmp im Image; Host-Netz mit `NET_RAW` für ARP und Ping
-- Daten in `./data` (Datenbank, Icon-Zwischenspeicher, hochgeladene Icons)
-
-## Noch nicht umgesetzt
-
-- Anbindungen für TrueNAS, Checkmk, FRITZ!Box (TR-064), Windows
-- Update-Stände für QNAP und Docker-Images (neuere Images in der Registry)
-- Verschlüsselte Ablage der Zugangsdaten von Anbindungen
-
 ## Dienste und Namen
 
 - Seite **Dienste** als Kacheln (Startseiten-Ersatz) oder Tabelle: Name, Adresse, Gerät, erreichbar über intern / öffentlich / Proxy, Zertifikatsablauf
-- Quellen, alle nur lesend: Pi-hole v6 (lokale DNS-Einträge, CNAMEs), OPNsense-Overrides, Caddy-Routen, Cloudflare-DNS
+- Quellen (der Abgleich liest nur): Pi-hole v6 (lokale DNS-Einträge, CNAMEs), OPNsense-Overrides, Caddy-Routen, Cloudflare-DNS
 - Dienste entstehen aus Caddy-Routen; der Upstream wird dem Gerät zugeordnet, bei Docker dem Container mit dem veröffentlichten Port
 - **Dienste aus Docker:** Erkennt der Docker-Abgleich eine bekannte Anwendung am Image (Immich, n8n, Paperless-ngx, Jellyfin, Vaultwarden, Sonarr, Radarr, Home Assistant, Grafana und rund 50 weitere), legt er den Dienst von selbst an, mit Icon und der Adresse aus Host-IP und veröffentlichtem Port. Kommt später eine Caddy-Route für denselben Container dazu, bekommt der vorhandene Dienst deren Namen, statt dass ein zweiter entsteht
 - Container, die HomeAtlas nicht kennt, stehen auf der Seite Dienste als Vorschlag („Anlegen“, „Alle anlegen“)
@@ -264,3 +257,14 @@ Daten aus der OPNsense (beim Abgleich der Anbindung), abgeglichen mit der Dokume
 - Assistent **Dienst veröffentlichen**: Dienst, DNS-Eintrag und Caddy-Block in einem Schritt
 - MCP-Server mit lesenden und (mit Schlüssel „Ändern“) schreibenden Werkzeugen
 - Kurzstatus für Home Assistant
+
+## Technik
+
+- Ein Docker-Container: Python 3.12, FastAPI, SQLite (WAL), Oberfläche in reinem JavaScript ohne Build-Schritt
+- Die Oberfläche fragt alle 15 Sekunden mit einem Fingerabdruck nach und zeichnet nur neu, wenn sich etwas geändert hat
+- nmap und net-snmp im Image; Host-Netz mit `NET_RAW` für ARP und Ping
+- Daten in `./data` (Datenbank, Icon-Zwischenspeicher, hochgeladene Icons)
+
+## Noch nicht umgesetzt
+
+- Anbindungen für TrueNAS, Checkmk, FRITZ!Box (TR-064), Windows

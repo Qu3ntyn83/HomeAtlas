@@ -22,5 +22,5 @@ services:
       TZ: "Europe/Berlin"
     volumes:
       - ./data:/data
-      # Lokaler Docker dieses Hosts für die Docker-Anbindung (HomeAtlas liest nur). Zeile entfernen, wenn nicht gewünscht.
+      # Lokaler Docker dieses Hosts für die Docker-Anbindung (HomeAtlas liest nur, solange das Steuern nicht freigegeben ist). Zeile entfernen, wenn nicht gewünscht.
       - /var/run/docker.sock:/var/run/docker.sock:ro

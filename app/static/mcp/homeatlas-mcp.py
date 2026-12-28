@@ -3,7 +3,7 @@
 
 Liest JSON-RPC-Zeilen von der Standardeingabe, schickt sie an http://<homeatlas>/mcp und gibt die Antworten aus.
 Braucht nur Python 3 (keine Pakete). Adresse und Schlüssel kommen aus der Umgebung:
-    HOMEATLAS_URL    z. B. http://192.168.178.40:8099
+    HOMEATLAS_URL    z. B. http://192.168.1.10:8099
     HOMEATLAS_TOKEN  API-Schlüssel aus System → API-Schlüssel (Recht „Lesen“, für schreibende Werkzeuge „Ändern“)
 """
 import json

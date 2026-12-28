@@ -32,7 +32,7 @@ homeatlas_token: "Bearer ha_DEIN_SCHLUESSEL"
 
 ```yaml
 rest:
-  - resource: http://192.168.178.40:8099/api/summary
+  - resource: http://192.168.1.10:8099/api/summary
     headers:
       Authorization: !secret homeatlas_token
     scan_interval: 120
