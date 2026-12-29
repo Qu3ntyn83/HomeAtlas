@@ -2,6 +2,12 @@
 
 Die laufende Version steht auf der Anmeldeseite und unter *System*.
 
+## 1.1.0 – 29.12.2026
+
+- Neue Zählung: App und GitHub-Release tragen ab jetzt dieselbe Nummer. 1.1.0 folgt direkt auf 0.53; das Release `1.0` vom Dezember
+  enthielt den Stand 0.29.
+- README, Funktionsliste und Bilder auf aktuellem Stand
+
 ## 0.53 – 27.12.2026
 
 - Übersicht „Was braucht mich gerade?“: Dringendes und Aufschiebbares getrennt

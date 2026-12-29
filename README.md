@@ -426,9 +426,9 @@ Für eine vollständige Sicherung genügt auch eine Kopie von `./data` bei gesto
 - Der eingebundene Docker-Socket entspricht Root-Rechten auf dem Host, auch schreibgeschützt. HomeAtlas liest darüber
   nur, solange in der Docker-Anbindung das Steuern nicht freigegeben ist.
 - Hochgeladene SVG-Icons werden bereinigt und mit strenger Content-Security-Policy ausgeliefert.
-- Im eigenen Homelab an echten Geräten im Einsatz: OPNsense, UniFi und QNAP. Automatische Tests laufen gegen nachgebaute Dienste und im Browser.
-- Nur gegen nachgebaute Dienste geprüft: SNMP an realen Switches, Synology, IPMI/Redfish, die Benachrichtigungsdienste außer Webhook und E-Mail
-  und der Home-Assistant-Import mit echten Bridges. API-Pfade können je Version abweichen; Fehlermeldungen der Anbindungen nennen dann den betroffenen Teil.
+- Im eigenen Homelab an echten Geräten im Einsatz: OPNsense, UniFi, QNAP, Synology, IPMI/Redfish, SNMP an Switches und der
+  Home-Assistant-Import. Automatische Tests laufen gegen nachgebaute Dienste und im Browser.
+- Nur gegen nachgebaute Dienste geprüft: die Benachrichtigungsdienste außer Webhook und E-Mail. API-Pfade können je Version abweichen; Fehlermeldungen der Anbindungen nennen dann den betroffenen Teil.
 - Service-Icons werden beim ersten Bedarf von [dashboard-icons](https://github.com/homarr-labs/dashboard-icons) geladen und in `data/icons` abgelegt.
 
 ## Herkunft
