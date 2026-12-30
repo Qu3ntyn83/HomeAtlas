@@ -117,6 +117,8 @@ DEFAULTS = {"scan_interval_min": "60", "sync_interval_min": "15", "snmp_communit
             "th_wear_warn": "90", "th_mem_warn": "0", "th_load_warn": "0",
             "th_port_err": "100", "th_port_err_wifi": "2", "th_port_util": "90", "th_poe_util": "90",
             # Syslog-Empfang: ab Werk aus; Stufe 4 = Warnung und schlimmer aufheben, Stufe 2 = Kritisch und schlimmer melden
+            # Verbindungen ins Internet: ab Werk aus
+            "flows_enabled": "0", "flows_interval": "60", "flows_days": "90",
             "syslog_enabled": "0", "syslog_port": "514", "syslog_min_sev": "4", "syslog_alert_sev": "2", "syslog_days": "7", "syslog_patterns": ""}
 
 

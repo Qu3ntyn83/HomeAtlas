@@ -111,7 +111,11 @@ def normalize(d, now):
             "procs": [{"name": _s(x.get("name"), 80), "kind": "unit" if x.get("kind") == "unit" else "proc", "ok": x.get("ok") if isinstance(x.get("ok"), bool) else None}
                       for x in (d.get("procs") or [])[:60] if isinstance(x, dict) and x.get("name")],
             "logs": [{"name": _s(x.get("name"), 80), "count": _int(x.get("count"), 1, 10 ** 6) or 1, "last": _s(x.get("last"), 200)}
-                     for x in (d.get("logs") or [])[:40] if isinstance(x, dict) and x.get("name")]}
+                     for x in (d.get("logs") or [])[:40] if isinstance(x, dict) and x.get("name")],
+            # Verbindungen je Container ins Internet (nur Docker-Hosts): Name, Ziel, Port, Protokoll
+            "conns": [{"c": _s(x.get("c"), 80), "dst": _s(x.get("dst"), 45), "dport": _int(x.get("dport"), 0, 65535) or 0,
+                       "proto": _s(x.get("proto"), 8).lower(), "bytes": _int(x.get("bytes"), 0, 10 ** 15) or 0}
+                      for x in (d.get("conns") or [])[:400] if isinstance(x, dict) and x.get("c") and x.get("dst")]}
 
 
 def find_device(rep, device_id=None):
@@ -273,8 +277,9 @@ def store(rep, device_id=None):
     if rep["os"] and not dev.get("os"):
         patch["os"] = rep["os"]
     db.update("devices", dev["id"], patch)
-    from . import metrics
+    from . import flows, metrics
     metrics.record(dev["id"], rep, now)
+    flows.from_report(dev, rep.get("conns"), now)
     out = {"ok": True, "matched": True, "device": dev["name"], "problems": [t for _, _, t in problems(meta["report"], now, thresholds(meta))]}
     from . import jobs
     job = jobs.next_for(dev["id"], rep.get("can"))

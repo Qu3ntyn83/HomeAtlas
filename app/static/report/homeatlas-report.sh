@@ -11,6 +11,9 @@
 # In /etc/homeatlas-report.logs steht je Zeile ein Logmuster:  Name|journal|Regex  oder  Name|/var/log/datei.log|Regex
 # Gemeldet werden nur Treffer seit der letzten Meldung. Ohne eigene Muster sucht der Melder im Kernel-Log nach
 # Speichermangel und Plattenfehlern (abschalten mit LOG_KERNEL=0).
+# Auf Docker-Hosts meldet der Melder, welcher Container mit welchem Ziel im Internet spricht (aus der Verbindungstabelle
+# des Kernels; mit conntrack oder /proc/net/nf_conntrack). HomeAtlas wertet das nur aus, wenn dort „Verbindungen“
+# eingeschaltet ist. Abschalten mit REPORT_CONNS=0 in der Konfiguration.
 # Updates per Klick aus HomeAtlas: nur, wenn hier ALLOW_UPDATE=1 (und für den Neustart ALLOW_REBOOT=1) in der
 # Konfiguration steht. Der Melder kennt genau diese zwei Aktionen und führt nichts anderes aus.
 # Der Schlüssel braucht in HomeAtlas nur das Recht „Melden“. Er steht in /etc/homeatlas-report.conf (nur root lesbar).
@@ -19,7 +22,7 @@
 # Gemeldet wird alle INTERVAL_MIN Minuten (Standard 5): Platten, Last, Speicher, Dienste. Die Paketliste ist teurer und
 # wird nur alle PKG_H Stunden (Standard 24) neu geprüft; dazwischen schickt der Melder den gemerkten Stand mit.
 # Exitcode 0 = gesendet, 1 = Senden fehlgeschlagen, 2 = Konfiguration fehlt.
-VERSION="linux-1.4"
+VERSION="linux-1.5"
 LOGCONF="${HOMEATLAS_LOGS:-/etc/homeatlas-report.logs}"
 CACHE="${HOMEATLAS_CACHE:-/var/cache/homeatlas-report}"
 CONF="${HOMEATLAS_CONF:-/etc/homeatlas-report.conf}"
@@ -283,15 +286,42 @@ if [ -z "$DRY" ] && mkdir -p "$CACHE" 2>/dev/null; then
 fi
 
 # Was dieser Rechner auf Zuruf aus HomeAtlas tun darf: nur mit Freigabe in der Konfiguration, nur als root
+# ---- Verbindungen der Container ins Internet (nur Docker-Hosts, nur als root; abschalten mit REPORT_CONNS=0)
+# Die Firewall sieht nur die Adresse des Hosts. Hier steht, welcher Container hinter einer Verbindung steckt.
+CONNS=""
+if [ "${REPORT_CONNS:-1}" != 0 ] && have docker && [ "$(id -u)" = 0 ]; then
+  CMAP="$(docker ps -q 2>/dev/null | xargs -r docker inspect -f '{{.Name}}{{range .NetworkSettings.Networks}} {{.IPAddress}}{{end}}' 2>/dev/null | sed 's#^/##' | tr -d '"\\')"
+  if [ -n "$CMAP" ]; then
+    if have conntrack; then CT="$(conntrack -L 2>/dev/null)"; elif [ -r /proc/net/nf_conntrack ]; then CT="$(cat /proc/net/nf_conntrack 2>/dev/null)"; else CT=""; fi
+    [ -n "$CT" ] && CONNS="$(printf '%s\n---\n%s\n' "$CMAP" "$CT" | awk '
+      !sep { if ($0 == "---") { sep = 1; next } for (i = 2; i <= NF; i++) name[$i] = $1; next }
+      { src = ""; dst = ""; dport = ""; proto = ""; b = 0
+        for (i = 1; i <= NF; i++) {
+          if ($i == "tcp" || $i == "udp") { if (proto == "") proto = $i }
+          else if ($i ~ /^src=/) { if (src == "") src = substr($i, 5) }
+          else if ($i ~ /^dst=/) { if (dst == "") dst = substr($i, 5) }
+          else if ($i ~ /^dport=/) { if (dport == "") dport = substr($i, 7) }
+          else if ($i ~ /^bytes=/) b += substr($i, 7)
+        }
+        if (!(src in name) || proto == "" || dst == "") next
+        if (dst ~ /^(10\.|127\.|169\.254\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.|22[4-9]\.|23[0-9]\.|f[cde]|::1)/) next
+        k = name[src] " " dst " " dport " " proto
+        if (!(k in bytes)) order[++n] = k
+        bytes[k] += b }
+      END { for (i = 1; i <= n && i <= 300; i++) { split(order[i], p, " ")
+              printf "%s{\"c\":\"%s\",\"dst\":\"%s\",\"dport\":%d,\"proto\":\"%s\",\"bytes\":%d}", (i > 1 ? "," : ""), p[1], p[2], p[3], p[4], bytes[order[i]] } }')"
+  fi
+fi
+
 CAN_U=false; CAN_R=false
 if [ "$(id -u)" = 0 ]; then
   [ "$ALLOW_UPDATE" = 1 ] && case "$MGR" in apt|dnf|yum|zypper|apk|pacman) CAN_U=true ;; esac
   [ "$ALLOW_REBOOT" = 1 ] && CAN_R=true
 fi
 
-JSON="$(printf '{"host":"%s","ips":[%s],"os":"%s","kernel":"%s","agent":"%s","interval_min":%s,"now":%s,"updates":{"manager":"%s","total":%s,"security":%s,"reboot":%s,"error":"%s","checked":%s,"packages":[%s]},"disks":[%s],"failed_units":[%s],"load":{"pct":%s},"mem_pct":%s,"uptime_h":%s,"health":%s,"hw":%s,"can":{"update":%s,"reboot":%s},"procs":[%s],"logs":[%s]}' \
+JSON="$(printf '{"host":"%s","ips":[%s],"os":"%s","kernel":"%s","agent":"%s","interval_min":%s,"now":%s,"updates":{"manager":"%s","total":%s,"security":%s,"reboot":%s,"error":"%s","checked":%s,"packages":[%s]},"disks":[%s],"failed_units":[%s],"load":{"pct":%s},"mem_pct":%s,"uptime_h":%s,"health":%s,"hw":%s,"can":{"update":%s,"reboot":%s},"procs":[%s],"logs":[%s],"conns":[%s]}' \
   "$(esc "$HOST")" "$IPS" "$(esc "$OS")" "$(esc "$KERNEL")" "$VERSION" "$INTERVAL_MIN" "$NOW" \
-  "$MGR" "${TOTAL:-null}" "${SEC:-null}" "$REBOOT" "$(esc "$UERR")" "$CHECKED" "$PKGS" "$DISKS" "$UNITS" "${LOAD:-null}" "${MEM:-null}" "${UPH:-null}" "$HEALTH" "$HW" "$CAN_U" "$CAN_R" "$PROCS" "$LOGS")"
+  "$MGR" "${TOTAL:-null}" "${SEC:-null}" "$REBOOT" "$(esc "$UERR")" "$CHECKED" "$PKGS" "$DISKS" "$UNITS" "${LOAD:-null}" "${MEM:-null}" "${UPH:-null}" "$HEALTH" "$HW" "$CAN_U" "$CAN_R" "$PROCS" "$LOGS" "$CONNS")"
 
 if [ -n "$DRY" ]; then printf '%s\n' "$JSON"; exit 0; fi
 

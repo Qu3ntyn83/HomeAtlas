@@ -38,6 +38,7 @@ Projektseite: [HomeAtlas auf powerscripting.de](https://powerscripting.de/projek
 | **IPAM & DNS** | Adresskarte je Netz, Konflikte, nächste freie Adresse, DNS-Abgleich; DNS-Einträge und DHCP-Reservierungen direkt in der OPNsense anlegen |
 | **Internetzugang** | Anbieter, Zugang, Bandbreite, IP-Art je Leitung; Zustand, Latenz und WAN-Adresse live aus der OPNsense |
 | **Überwachung** | Checks aus der Dokumentation erzeugen, Übersicht nach Overlook-Vorbild, Benachrichtigung an ntfy, Gotify, Telegram, Discord, Slack, Webhook, E-Mail mit Ruhezeiten, Gatus-Export |
+| **Verbindungen** | Weltkarte und Liste: welcher Server und welcher Container spricht mit welchem Land und Betreiber, live aus der OPNsense und im Rückblick |
 | **Updates** | Firmware- und Update-Stände aus UniFi, OPNsense, Proxmox, Synology, QNAP und Home Assistant, neuere Container-Images, Hinweis am Gerät und per Benachrichtigung, Versionen überspringen |
 | **Patchstand** | Melder für Linux und Windows: offene Updates, Neustart, Platten, SMART, ZFS und RAID, Verlauf als Graph; Updates auf Wunsch per Klick |
 | **Dienste** | Namen aus Pi-hole, OPNsense, Caddy und Cloudflare, bekannte Docker-Anwendungen automatisch, Zertifikatsablauf |
@@ -231,6 +232,28 @@ Unter **System → Abfragen ins Internet** lassen sich zwei Quellen einschalten.
 | Container-Registry | ob es zum Tag eines Images ein neueres Abbild gibt | Image-Name und Tag an die jeweilige Registry |
 
 Abgelaufene oder bald ablaufende Systeme und Container mit neuerem Image erscheinen im Patchstand und als abgeleitete Aufgabe. Erkannt werden Debian, Ubuntu, Proxmox VE, Alpine, Rocky, Alma, RHEL, Fedora, openSUSE Leap, OPNsense, Windows Server und Windows 10/11. Selbst gebaute Images und Images, die auf eine Prüfsumme festgelegt sind, werden übersprungen. Die QNAP-Firmware kommt ohne Internetabfrage von HomeAtlas aus: Das NAS prüft selbst, HomeAtlas liest das Ergebnis.
+
+### Verbindungen ins Internet (abschaltbar)
+
+Unter **Überwachung → Verbindungen** zeigt HomeAtlas, mit welchen Zielen im Internet Server und Dienste sprechen: als Weltkarte, als Liste
+je Gerät und im Rückblick. Ab Werk aus; ein Admin schaltet es dort über *Einstellungen* ein.
+
+| Baustein | Aufgabe |
+| --- | --- |
+| OPNsense-Anbindung | Die Zustandstabelle der Firewall wird alle 60 Sekunden abgefragt (einstellbar). Der API-Benutzer braucht Zugriff auf `/api/diagnostics/firewall/*`. |
+| Linux-Melder ab 1.5 | Meldet auf Docker-Hosts, welcher Container hinter einer Verbindung steckt (aus `conntrack` oder `/proc/net/nf_conntrack`, nur als root). Abschalten mit `REPORT_CONNS=0`. |
+| Geo-Datenbank | Land und Betreiber einer Adresse. Standard ist DB-IP Lite ohne Konto; mit Konto-Nummer und Lizenzschlüssel geht MaxMind GeoLite2. |
+
+Was man wissen sollte:
+
+- Erfasst werden nur Geräte aus den Bereichen Server, Speicher und Dienste und nur Ziele im Internet. Handys, PCs, Smarthome und Gäste bleiben draußen.
+- Die Firewall kennt nur die Adresse des Hosts. Container im Host-Netz und Prozesse direkt auf dem Host erscheinen deshalb unter dem Host.
+- HomeAtlas fragt in Abständen ab. Verbindungen, die zwischen zwei Abfragen entstehen und enden, fehlen. Für lückenlose Daten braucht es NetFlow und ein eigenes Werkzeug.
+- Verkehr innerhalb eines VLANs läuft nicht über die Firewall und taucht nicht auf.
+- Die Geo-Datenbank wird einmal im Monat von db-ip.com (oder MaxMind) geladen und liegt in `data/geo`. Das ist die einzige Verbindung ins Internet für diese Funktion;
+  einzelne Adressen werden nirgends angefragt.
+- Aufgehoben wird verdichtet: eine Zeile je Stunde, Gerät, Ziel und Port, nach 8 Tagen je Tag, nach 90 Tagen (einstellbar) gelöscht.
+- „Neu“ ist ein Land, mit dem ein Gerät in den letzten 24 Stunden zum ersten Mal gesprochen hat, sofern das Gerät schon mindestens zwei Tage beobachtet wird.
 
 ### Dienste: Pi-hole, Caddy, Cloudflare
 
@@ -450,7 +473,7 @@ Die Oberfläche besteht aus ES-Modulen unter `app/static/js/`, ohne Build-Schrit
 | --- | --- |
 | `zustand.js` | gemeinsamer Zustand (`ui`), Rückrufe an später geladene Module (`hook`), Aktionsliste (`ACT`) |
 | `kern.js` | Konstanten, Laden der Daten, Ansichtswechsel, Menügruppen und Reiter (`NAVGROUPS`), Helfer |
-| `topologie.js`, `panel.js`, `racks-netze-funde.js`, `ueberwachung.js`, `dienste-patch-aufgaben.js`, `dashboard.js`, `system.js`, `isp-typen.js`, `ipam.js`, `navlinks.js` | je eine Ansicht oder ein Bereich |
+| `topologie.js`, `panel.js`, `racks-netze-funde.js`, `ueberwachung.js`, `dienste-patch-aufgaben.js`, `dashboard.js`, `system.js`, `verbindungen.js`, `isp-typen.js`, `ipam.js`, `navlinks.js` | je eine Ansicht oder ein Bereich |
 | `aktionen.js` | alles, was ein Klick auf `data-act` auslöst |
 | `start.js` | Ereignisse verdrahten, Anwendung laden |
 

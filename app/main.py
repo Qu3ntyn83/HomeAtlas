@@ -13,14 +13,14 @@ from fastapi import Body, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from . import auth, backup, connectors, db, importer, ipam, monitor, notify, scanner, types, updates, insights, audit, vault, services, reports, tasks, mcp, sources, protect, control, metrics, alarm, jobs, syslog, devlist, lagebild
+from . import auth, backup, connectors, db, importer, ipam, monitor, notify, scanner, types, updates, insights, audit, vault, services, reports, tasks, mcp, sources, protect, control, metrics, alarm, jobs, syslog, devlist, lagebild, flows, geo
 
 STATIC = Path(__file__).parent / "static"
 ICON_CACHE = db.DATA / "icons"
 ICON_SOURCES = ["https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/{}.svg",
                 "https://raw.githubusercontent.com/homarr-labs/dashboard-icons/main/svg/{}.svg"]
 _icon_miss = {}
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 
 
 def _build_id():
@@ -75,6 +75,7 @@ app.include_router(jobs.router)
 app.include_router(syslog.router)
 app.include_router(devlist.router)
 app.include_router(lagebild.router)
+app.include_router(flows.router)
 app.include_router(tasks.router)
 app.include_router(mcp.router)
 app.include_router(protect.router)
@@ -94,6 +95,8 @@ def _scheduler():
             tasks.tick()
             sources.tick()
             protect.tick()
+            flows.tick()
+            geo.tick()
             scanner.due_scans()
         except Exception as e:  # noqa: BLE001
             print("scheduler:", e, flush=True)
@@ -106,6 +109,7 @@ def startup():
     monitor.init()
     notify.init()
     audit.init()
+    flows.init()
     db.seal_existing()
     ICON_CACHE.mkdir(parents=True, exist_ok=True)
     if not db.env("NO_SCHEDULER"):
@@ -113,6 +117,7 @@ def startup():
         threading.Thread(target=backup.loop, daemon=True).start()
         monitor.start()
         syslog.start()
+        flows.start()
 
 
 def _mask(i):
@@ -139,7 +144,7 @@ def _state(request):
         "build": BUILD,
         "user": request.state.user["username"],
         "role": request.state.user["role"],
-        "settings": {k: v for k, v in db.settings().items() if k != "notify_url" or request.state.user["role"] == "admin"},
+        "settings": {k: v for k, v in db.settings().items() if k != "geo_mm_key" and (k != "notify_url" or request.state.user["role"] == "admin")},
         "vlans": db.q("SELECT * FROM vlans ORDER BY vid IS NULL, vid, id"),
         "racks": db.q("SELECT * FROM racks ORDER BY id"),
         # Gäste (Geräte, die nicht zum Haushalt gehören) bleiben in der Datenbank, damit Scan und Anbindungen sie wiedererkennen,
