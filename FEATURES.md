@@ -135,6 +135,19 @@ Daten aus der OPNsense (beim Abgleich der Anbindung), abgeglichen mit der Dokume
 - **Gatus-Export** der Checks
 - Verlauf: Einzelergebnisse 12 Stunden, Stundenwerte 8 Tage, Ereignisse 30 Tage
 
+## Verbindungen ins Internet
+
+- **Weltkarte** unter *Überwachung → Verbindungen*: je Zielland ein Bogen vom eigenen Standort, Breite nach Datenmenge; Land antippen filtert die Liste
+- **Liste je Server und Dienst:** Land, Betreiber (viele Adressen eines Betreibers in einer Zeile), Port mit Dienstname, Durchsatz oder Datenmenge, Zahl der Verbindungen
+- **Live** aus der Zustandstabelle der OPNsense, Abfrage alle 60 Sekunden (15 bis 900 einstellbar)
+- **Rückblick** über 24 Stunden, 7 und 30 Tage mit Verlaufsbalken; ein Balken greift eine Stunde oder einen Tag heraus
+- **Container zugeordnet:** der Linux-Melder ab 1.5 meldet auf Docker-Hosts, welcher Container mit welchem Ziel spricht; ein dokumentierter Container
+  wird als eigenes Gerät geführt, ein unbekannter als Name am Host. Ohne OPNsense sind die Melder allein die Quelle
+- **Neues Land** je Gerät hervorgehoben (erstmals in den letzten 24 Stunden, nach zwei Tagen Beobachtung)
+- Nur Server, Speicher und Dienste, nur Ziele im Internet; Gäste bleiben draußen
+- **Geo-Daten lokal:** DB-IP Lite ohne Konto oder MaxMind GeoLite2 mit eigenem Schlüssel (verschlüsselt abgelegt), monatlich neu geladen; keine Online-Abfrage einzelner Adressen
+- Ab Werk aus; verdichtete Aufbewahrung (Stunden 8 Tage, Tage bis 90 Tage, einstellbar)
+
 ## Updates
 - **Firmware- und Update-Stände** aus dem, was die Geräte selbst wissen – HomeAtlas fragt keine Hersteller-Seiten ab und stößt keine Prüfung an:
   - **UniFi:** Firmware je Gateway, Switch und AP (`upgradable`, Zielversion)

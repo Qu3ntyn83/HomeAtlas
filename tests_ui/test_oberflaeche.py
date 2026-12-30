@@ -528,3 +528,76 @@ def test_lagebild_zeigt_dringendes_und_laesst_quittieren(ui, lab):
     page.click('.lb button[data-act="lbGo"][data-view="patch"]')                           # „Einspielen …“ führt zum Patchstand
     page.wait_for_function("HA.st.view === 'patch'")
     ui.app.api.post(f"/api/devices/{lab['NAS']}/ack", json={"key": "pool:tank", "on": False})
+
+
+def _geo(app):
+    """Kleine Geo-Datenbanken ins Datenverzeichnis der Testinstanz legen (statt des Abrufs bei DB-IP)."""
+    import json
+    from pathlib import Path
+    w = pytest.importorskip("mmdb_writer")
+    from netaddr import IPSet
+    d = Path(app.dir.name) / "geo"
+    d.mkdir(exist_ok=True)
+    nets = {"140.82.112.0/20": ("DE", 36459, "GitHub, Inc."), "1.1.1.0/24": ("US", 13335, "Cloudflare, Inc."), "101.32.0.0/16": ("SG", 132203, "Tencent"),
+            "185.199.108.0/22": ("NL", 54113, "Fastly, Inc.")}
+    for kind in ("country", "asn"):
+        out = w.MMDBWriter(4)
+        for net, (cc, asn, org) in nets.items():
+            out.insert_network(IPSet([net]), {"country": {"iso_code": cc}} if kind == "country" else {"autonomous_system_number": asn, "autonomous_system_organization": org})
+        out.to_db_file(str(d / f"{kind}.mmdb"))
+    (d / "meta.json").write_text(json.dumps({"source": "dbip", "fetched": time.time()}))
+
+
+def test_verbindungen_weltkarte_liste_und_rueckblick(ui, lab):
+    import glob
+    import sqlite3
+    app = ui.app
+    page = ui.go("flows")                                                                  # Reiter unter Überwachung
+    assert page.locator("#crumb").text_content() == "Überwachung · Verbindungen"
+    page.wait_for_selector(".fwoff")                                                       # ab Werk aus, mit Erklärung
+    _geo(app)
+    assert app.api.post("/api/flows/config", json={"enabled": True, "no_refresh": True}).status_code == 200
+    radarr = app.device(name="radarr", type="container", parent_id=lab["VM Docker"])
+    r = app.api.post("/api/report", json={"host": "vm-docker", "device_id": lab["VM Docker"], "interval_min": 5, "conns": [
+        {"c": "radarr", "dst": "140.82.121.4", "dport": 443, "proto": "tcp"}, {"c": "radarr", "dst": "140.82.121.5", "dport": 443, "proto": "tcp"},
+        {"c": "immich", "dst": "1.1.1.1", "dport": 53, "proto": "udp"}, {"c": "immich", "dst": "101.32.0.9", "dport": 8883, "proto": "tcp"}]})
+    assert r.status_code == 200, r.text
+    ui.reload_state()
+    page = ui.go("flows")
+    page.wait_for_selector(".fwmap .fwa.live")
+    assert page.locator(".fwmap .fwa:not(.glow)").count() == 2                             # USA und Singapur; Deutschland ist der eigene Standort
+    assert page.locator(".fwmap .fwp").count() >= 2                                        # Datenpunkte laufen die Bögen entlang
+    on_arc = page.evaluate("""() => { const p = document.querySelector('.fwmap .fwp').getBoundingClientRect(), m = document.querySelector('.fwmap').getBoundingClientRect();
+        return p.left >= m.left && p.right <= m.right && p.top >= m.top && p.bottom <= m.bottom; }""")
+    assert on_arc                                                                          # … und zwar auf der Karte, nicht irgendwo daneben
+    assert page.locator(".fwg").count() == 2
+    first = page.locator(".fwg", has_text="radarr")
+    assert "auf VM Docker" in first.text_content() and "GitHub, Inc." in first.text_content() and "+1" in first.text_content()   # zwei Adressen, eine Zeile
+    assert "MQTT" in page.locator(".fwg", has_text="immich").text_content()
+    page.click('.fwchip[data-cc="SG"]')                                                    # Land wählen: Liste folgt, Karte bleibt
+    page.wait_for_function("document.querySelectorAll('.fwg').length === 1 && document.querySelector('.fwchip.on')")
+    assert page.locator(".fwmap .fwa:not(.glow)").count() == 2 and page.locator(".fwmap .fwa.dim:not(.glow)").count() == 1
+    page.click('.fwmap .fwd[data-cc="SG"]', force=True)                                    # derselbe Schalter auf der Karte hebt die Auswahl auf
+    page.wait_for_function("document.querySelectorAll('.fwg').length === 2")
+    db = sqlite3.connect(glob.glob(app.dir.name + "/*.db")[0], timeout=10)                 # Rückblick: gestern lief mehr
+    hour = int(time.time() // 3600) * 3600
+    db.executemany("INSERT INTO flows(res,hour,device_id,owner,dst,dport,proto,cc,asn,org,bytes,conns,first,last) VALUES(0,?,?,'',?,443,'tcp',?,?,?,?,?,?,?)",
+                   [(hour - h * 3600, radarr, "185.199.108.153", "NL", 54113, "Fastly, Inc.", 5_000_000 * (h % 4 + 1), 3, hour - h * 3600, hour - h * 3600 + 900) for h in range(2, 20)])
+    db.commit()
+    db.close()
+    page.click('[data-act="flowRange"][data-range="24h"]')
+    page.wait_for_selector(".fwtl button")
+    assert page.locator(".fwtl button").count() == 24
+    assert "Fastly, Inc." in page.locator(".fwg", has_text="radarr").text_content()
+    assert page.locator(".fwmap .fwa.live").count() == 0 and page.locator(".fwmap .fwp").count() == 0   # im Rückblick läuft nichts
+    assert page.locator(".fwmap .fwa.draw").count() >= 1                                   # die Bögen zeichnen sich einmal
+    page.locator(".fwtl button:not(.nil)").first.click()                                   # eine Stunde herausgreifen
+    page.wait_for_selector(".fwtl button.on")
+    assert page.locator(".fwg").count() == 1 and "aufheben" in page.locator(".fwtlx").text_content()
+    assert "db-ip.com" in page.locator(".fwfoot a").get_attribute("href")                  # Namensnennung der Geo-Daten
+    page.click('[data-act="flowConfig"]')                                                  # Einstellungen: MaxMind-Felder nur bei MaxMind
+    page.wait_for_selector("#panel form [name=source]")
+    assert not page.locator("#panel [name=account]").is_visible()
+    page.evaluate("document.querySelector('[data-act=cancel]').click()")
+    app.api.post("/api/flows/config", json={"enabled": False})
+    app.api.post("/api/devlist/bulk", json={"ids": [radarr], "delete": True})

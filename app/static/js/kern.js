@@ -197,7 +197,7 @@ function render() {
   main.className = ui.view === 'topo' ? 'canvas' : '';
   // Seiten, die ihre Daten erst holen: beim Auffrischen (alle 15 Sekunden) nicht leeren und die Stelle halten, an der man gerade liest
   const same = ui.shown === ui.view, top = main.scrollTop; ui.shown = ui.view;
-  const done = ({insights: () => hook.renderInsights(same), devices: () => hook.renderDevices(same), topo: hook.renderTopo, monitor: hook.renderMonitor, racks: hook.renderRacks, nets: hook.renderNets, ipam: hook.renderIpam, types: hook.renderTypes, finds: hook.renderFinds, integ: hook.renderInteg, system: hook.renderSystem, services: () => hook.renderServices(same), patch: () => hook.renderPatch(same), tasks: () => hook.renderTasks(same), backups: () => hook.renderBackups(same)})[ui.view]();
+  const done = ({insights: () => hook.renderInsights(same), devices: () => hook.renderDevices(same), topo: hook.renderTopo, monitor: hook.renderMonitor, flows: () => hook.renderFlows(same), racks: hook.renderRacks, nets: hook.renderNets, ipam: hook.renderIpam, types: hook.renderTypes, finds: hook.renderFinds, integ: hook.renderInteg, system: hook.renderSystem, services: () => hook.renderServices(same), patch: () => hook.renderPatch(same), tasks: () => hook.renderTasks(same), backups: () => hook.renderBackups(same)})[ui.view]();
   if (same && done && done.then) done.then(() => { if (ui.view === ui.shown && main.scrollTop === 0 && top > 0) main.scrollTop = top; });
 }
 // Seitenmenü: am Desktop ein-/ausklappbar (gemerkt), am Handy als Schublade
@@ -222,8 +222,8 @@ $('#side').addEventListener('click', e => {
 
 // ------------------------------------------------------------ Menü: neun Einträge, zusammengehörige Seiten als Reiter
 // Die Seiten selbst (ui.view) sind geblieben. Im Menü steht je Gruppe nur der erste Eintrag, die übrigen sind Reiter über der Seite.
-const NAVGROUPS = [['insights', 'tasks'], ['devices', 'finds'], ['patch', 'backups'], ['nets', 'ipam'], ['system', 'integ']];
-const SUBLABEL = {insights: 'Lage', tasks: 'Aufgaben', devices: 'Liste', finds: 'Funde', patch: 'Patchstand', backups: 'Backups', nets: 'Netzwerke', ipam: 'IPAM & DNS', system: 'Einstellungen', integ: 'Anbindungen'};
+const NAVGROUPS = [['insights', 'tasks'], ['devices', 'finds'], ['monitor', 'flows'], ['patch', 'backups'], ['nets', 'ipam'], ['system', 'integ']];
+const SUBLABEL = {insights: 'Lage', tasks: 'Aufgaben', devices: 'Liste', finds: 'Funde', monitor: 'Checks', flows: 'Verbindungen', patch: 'Patchstand', backups: 'Backups', nets: 'Netzwerke', ipam: 'IPAM & DNS', system: 'Einstellungen', integ: 'Anbindungen'};
 function subtabs() {
   const g = NAVGROUPS.find(x => x.includes(ui.view)), lead = g ? g[0] : ui.view, el = $('#subtabs');
   let name = '';

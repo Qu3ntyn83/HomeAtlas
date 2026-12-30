@@ -10,6 +10,7 @@ import './dienste-patch-aufgaben.js';
 import './geraete.js';
 import './dashboard.js';
 import './system.js';
+import './verbindungen.js';
 import './isp-typen.js';
 import './ipam.js';
 import './navlinks.js';
@@ -17,7 +18,7 @@ import './aktionen.js';
 import {ACT, hook, ui} from './zustand.js';
 import {$, S, load, panel, render, ro} from './kern.js';
 
-const READ_OK = new Set(['lbGo', 'mxZoomOut', 'devGuests', 'monWeek', 'devGroup', 'devFilter', 'devTag', 'devFold', 'devPatch', 'patchAll', 'syslogOpen', 'mxRange', 'goTypes', 'ipamTab', 'ipamNet', 'ipamDnsFilter', 'ipamCellOpen', 'ipamCopy', 'ipamShow', 'monArea', 'viewMode', 'close', 'cancel', 'show', 'goFinds', 'fit', 'vfilter', 'svgExport', 'logout', 'netMode', 'netSort', 'netCsv', 'jump', 'bundle', 'svcMode', 'patchRefresh', 'patchPk', 'bkRefresh', 'goView', 'taskDoneShow']);
+const READ_OK = new Set(['flowRange', 'flowCc', 'flowBucket', 'flowOpen', 'lbGo', 'mxZoomOut', 'devGuests', 'monWeek', 'devGroup', 'devFilter', 'devTag', 'devFold', 'devPatch', 'patchAll', 'syslogOpen', 'mxRange', 'goTypes', 'ipamTab', 'ipamNet', 'ipamDnsFilter', 'ipamCellOpen', 'ipamCopy', 'ipamShow', 'monArea', 'viewMode', 'close', 'cancel', 'show', 'goFinds', 'fit', 'vfilter', 'svgExport', 'logout', 'netMode', 'netSort', 'netCsv', 'jump', 'bundle', 'svcMode', 'patchRefresh', 'patchPk', 'bkRefresh', 'goView', 'taskDoneShow']);
 
 document.head.insertAdjacentHTML('beforeend', '<style>' + Object.keys(ACT).filter(a => !READ_OK.has(a)).map(a => `body.ro [data-act="${a}"]`).join(',') + '{display:none!important}body.ro .rbody{cursor:default}body.ro .rdev{cursor:pointer}</style>');
 document.addEventListener('click', e => {

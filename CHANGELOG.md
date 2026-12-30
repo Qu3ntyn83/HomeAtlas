@@ -2,6 +2,13 @@
 
 Die laufende Version steht auf der Anmeldeseite und unter *System*.
 
+## 1.2.0 – 30.12.2026
+
+- Überwachung → Verbindungen: Weltkarte der Verbindungen ins Internet, Liste je Server und Dienst, live und im Rückblick
+  (24 Stunden, 7 und 30 Tage). Quelle ist die Zustandstabelle der OPNsense; ab Werk aus
+- Linux-Melder 1.5: meldet auf Docker-Hosts, welcher Container mit welchem Ziel spricht
+- Land und Betreiber aus einer lokalen Geo-Datenbank: DB-IP Lite ohne Konto oder MaxMind GeoLite2 mit eigenem Schlüssel
+
 ## 1.1.0 – 29.12.2026
 
 - Neue Zählung: App und GitHub-Release tragen ab jetzt dieselbe Nummer. 1.1.0 folgt direkt auf 0.53; das Release `1.0` vom Dezember
