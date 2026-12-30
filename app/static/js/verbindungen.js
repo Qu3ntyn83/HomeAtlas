@@ -31,18 +31,29 @@ function mapHtml(v) {
   const useBytes = cs.some(c => c.bytes > 0), val = c => useBytes ? c.bytes : c.conns, max = Math.max(1, ...cs.map(val));
   const wd = c => 0.7 + 3.3 * Math.sqrt(val(c) / max);
   const fills = cs.filter(c => w.by[c.cc].d).map(c => `<path d="${w.by[c.cc].d}" class="fwc${c.new ? ' new' : ''}${F.cc === c.cc ? ' on' : ''}" data-act="flowCc" data-cc="${c.cc}"><title>${esc(tip(c))}</title></path>`).join('');
-  const arcs = cs.filter(c => c.cc !== home.id).map(c => {
+  // Bewegung: die Phase hängt an der Uhr, nicht am Aufbau der Seite – so läuft sie beim Auffrischen alle 15 Sekunden ohne Ruck weiter
+  const clock = Date.now() / 1000, phase = (dur, shift = 0) => `animation-duration:${dur.toFixed(2)}s;animation-delay:-${((clock + shift * dur) % dur).toFixed(2)}s`;
+  const draw = F.draw; F.draw = false;
+  const arcs = cs.filter(c => c.cc !== home.id).map((c, i) => {
     const t = w.by[c.cc], dx = t.x - home.x, dy = t.y - home.y, dist = Math.hypot(dx, dy), lift = Math.min(90, dist * 0.28);
     const d = `M${home.x},${home.y}Q${(home.x + t.x) / 2},${(home.y + t.y) / 2 - lift} ${t.x},${t.y}`;
-    return `<path d="${d}" class="fwa${c.new ? ' new' : ''}${live ? ' live' : ''}${F.cc && F.cc !== c.cc ? ' dim' : ''}" stroke-width="${wd(c).toFixed(2)}"/>`;
+    const cls = `${c.new ? ' new' : ''}${F.cc && F.cc !== c.cc ? ' dim' : ''}`, sw = wd(c);
+    let h = `<path d="${d}" class="fwa glow${cls}" stroke-width="${(sw + 3).toFixed(2)}"/>` +
+      `<path d="${d}" pathLength="100" class="fwa${cls}${live ? ' live' : ''}${draw ? ' draw' : ''}" stroke-width="${sw.toFixed(2)}" style="${live ? phase(1.4) : `animation-delay:${(i * 0.06).toFixed(2)}s`}"/>`;
+    if (live) {                                           // Datenpunkte vom Standort zum Ziel: mehr Verkehr, mehr Punkte; lange Wege dauern länger
+      const n = 1 + Math.round(2 * Math.sqrt(val(c) / max)), dur = Math.max(2.4, Math.min(7, dist / 55));
+      for (let k = 0; k < n; k++) h += `<circle r="${(1.3 + sw * 0.28).toFixed(2)}" class="fwp${cls}" style="offset-path:path('${d}');${phase(dur, k / n + i * 0.137)}"/>`;
+    }
+    return h;
   }).join('');
   const dots = cs.map(c => { const t = w.by[c.cc], r = c.cc === home.id ? 0 : 2 + 2.5 * Math.sqrt(val(c) / max);
-    return r ? `<g class="fwd${c.new ? ' new' : ''}${F.cc === c.cc ? ' on' : ''}" data-act="flowCc" data-cc="${c.cc}"><circle cx="${t.x}" cy="${t.y}" r="9" class="hit"/><circle cx="${t.x}" cy="${t.y}" r="${r.toFixed(1)}"/><title>${esc(tip(c))}</title></g>` : ''; }).join('');
+    return r ? `<g class="fwd${c.new ? ' new' : ''}${F.cc === c.cc ? ' on' : ''}" data-act="flowCc" data-cc="${c.cc}"><circle cx="${t.x}" cy="${t.y}" r="9" class="hit"/>` +
+      `${live || c.new ? `<circle cx="${t.x}" cy="${t.y}" r="${r.toFixed(1)}" class="ring" style="${phase(c.new ? 1.8 : 3.2, t.x / 97)}"/>` : ''}<circle cx="${t.x}" cy="${t.y}" r="${r.toFixed(1)}"/><title>${esc(tip(c))}</title></g>` : ''; }).join('');
   const top = cs.filter(c => c.cc !== home.id && Math.hypot(w.by[c.cc].x - home.x, w.by[c.cc].y - home.y) > 28).slice(0, 7).map(c => { const t = w.by[c.cc]; return `<text x="${t.x + 6}" y="${t.y - 5}" class="fwl">${c.cc}</text>`; }).join('');
   const hc = cs.find(c => c.cc === home.id);
   return `<svg class="fwmap" viewBox="0 0 ${w.w} ${w.h}" role="img" aria-label="Weltkarte: Verbindungen in ${cs.length} Länder">` +
     `<path d="${w.land}" class="fwland"/>${fills}${arcs}${dots}${top}` +
-    `<g class="fwhome${hc && F.cc === home.id ? ' on' : ''}"${hc ? ` data-act="flowCc" data-cc="${home.id}"` : ''}><circle cx="${home.x}" cy="${home.y}" r="9" class="hit"/>${live && cs.length ? `<circle cx="${home.x}" cy="${home.y}" r="4" class="pulse"/>` : ''}<circle cx="${home.x}" cy="${home.y}" r="3.4"/><title>${esc('Dein Standort: ' + land(home.id) + (hc ? ' · ' + tip(hc) : ''))}</title></g></svg>`;
+    `<g class="fwhome${hc && F.cc === home.id ? ' on' : ''}"${hc ? ` data-act="flowCc" data-cc="${home.id}"` : ''}><circle cx="${home.x}" cy="${home.y}" r="9" class="hit"/>${live && cs.length ? `<circle cx="${home.x}" cy="${home.y}" r="4" class="pulse" style="${phase(2.2)}"/>` : ''}<circle cx="${home.x}" cy="${home.y}" r="3.4"/><title>${esc('Dein Standort: ' + land(home.id) + (hc ? ' · ' + tip(hc) : ''))}</title></g></svg>`;
 }
 const tip = c => `${land(c.cc)}: ${c.conns} ${F.range === 'live' ? 'offene Verbindungen' : 'Verbindungen'}${c.bytes ? ', ' + bytes(c.bytes) : ''}, ${c.devices} ${c.devices === 1 ? 'Gerät' : 'Geräte'}${c.new ? ' – neu' : ''}`;
 
@@ -149,9 +160,9 @@ async function configForm() {
 
 Object.assign(hook, {renderFlows});
 Object.assign(ACT, {
-  flowRange: d => { F.range = d.range; F.frm = F.to = 0; renderFlows(true); },
+  flowRange: d => { F.range = d.range; F.frm = F.to = 0; F.draw = true; renderFlows(true); },
   flowCc: d => { F.cc = F.cc === d.cc ? '' : (d.cc || ''); renderFlows(true); },
-  flowBucket: d => { const t = +d.frm; if (!t || F.frm === t) { F.frm = F.to = 0; } else { F.frm = t; F.to = +d.to; } renderFlows(true); },
+  flowBucket: d => { const t = +d.frm; if (!t || F.frm === t) { F.frm = F.to = 0; } else { F.frm = t; F.to = +d.to; } F.draw = true; renderFlows(true); },
   flowOpen: d => { F.open[d.key] = !F.open[d.key]; if (F.data) renderFlows(true); },
   flowConfig: () => { if (!ro()) run(configForm); },
   // Erst die Angaben aus dem Formular übernehmen (ohne den Schalter anzufassen), dann laden – sonst gälte noch die alte Quelle

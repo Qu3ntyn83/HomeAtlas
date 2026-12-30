@@ -565,14 +565,18 @@ def test_verbindungen_weltkarte_liste_und_rueckblick(ui, lab):
     ui.reload_state()
     page = ui.go("flows")
     page.wait_for_selector(".fwmap .fwa.live")
-    assert page.locator(".fwmap .fwa").count() == 2                                        # USA und Singapur; Deutschland ist der eigene Standort
+    assert page.locator(".fwmap .fwa:not(.glow)").count() == 2                             # USA und Singapur; Deutschland ist der eigene Standort
+    assert page.locator(".fwmap .fwp").count() >= 2                                        # Datenpunkte laufen die Bögen entlang
+    on_arc = page.evaluate("""() => { const p = document.querySelector('.fwmap .fwp').getBoundingClientRect(), m = document.querySelector('.fwmap').getBoundingClientRect();
+        return p.left >= m.left && p.right <= m.right && p.top >= m.top && p.bottom <= m.bottom; }""")
+    assert on_arc                                                                          # … und zwar auf der Karte, nicht irgendwo daneben
     assert page.locator(".fwg").count() == 2
     first = page.locator(".fwg", has_text="radarr")
     assert "auf VM Docker" in first.text_content() and "GitHub, Inc." in first.text_content() and "+1" in first.text_content()   # zwei Adressen, eine Zeile
     assert "MQTT" in page.locator(".fwg", has_text="immich").text_content()
     page.click('.fwchip[data-cc="SG"]')                                                    # Land wählen: Liste folgt, Karte bleibt
     page.wait_for_function("document.querySelectorAll('.fwg').length === 1 && document.querySelector('.fwchip.on')")
-    assert page.locator(".fwmap .fwa").count() == 2 and page.locator(".fwmap .fwa.dim").count() == 1
+    assert page.locator(".fwmap .fwa:not(.glow)").count() == 2 and page.locator(".fwmap .fwa.dim:not(.glow)").count() == 1
     page.click('.fwmap .fwd[data-cc="SG"]', force=True)                                    # derselbe Schalter auf der Karte hebt die Auswahl auf
     page.wait_for_function("document.querySelectorAll('.fwg').length === 2")
     db = sqlite3.connect(glob.glob(app.dir.name + "/*.db")[0], timeout=10)                 # Rückblick: gestern lief mehr
@@ -585,7 +589,8 @@ def test_verbindungen_weltkarte_liste_und_rueckblick(ui, lab):
     page.wait_for_selector(".fwtl button")
     assert page.locator(".fwtl button").count() == 24
     assert "Fastly, Inc." in page.locator(".fwg", has_text="radarr").text_content()
-    assert page.locator(".fwmap .fwa.live").count() == 0                                   # im Rückblick bewegt sich nichts
+    assert page.locator(".fwmap .fwa.live").count() == 0 and page.locator(".fwmap .fwp").count() == 0   # im Rückblick läuft nichts
+    assert page.locator(".fwmap .fwa.draw").count() >= 1                                   # die Bögen zeichnen sich einmal
     page.locator(".fwtl button:not(.nil)").first.click()                                   # eine Stunde herausgreifen
     page.wait_for_selector(".fwtl button.on")
     assert page.locator(".fwg").count() == 1 and "aufheben" in page.locator(".fwtlx").text_content()
